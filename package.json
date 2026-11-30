@@ -9,6 +9,9 @@
     "preview": "vite preview",
     "server": "node server/index.js",
     "server:debug": "node --inspect server/index.js",
+    "trade:replay": "node server/scripts/replayTradingDay.js --file=server/scripts/fixtures/recorded-day.json",
+    "trade:replay:summary": "node server/scripts/replayTradingDay.js --file=server/scripts/fixtures/recorded-day.json --summary",
+    "trade:simulate": "node server/scripts/simulateTradingDay.js",
     "start": "concurrently \"npm run server\" \"npm run dev\""
   },
   "dependencies": {

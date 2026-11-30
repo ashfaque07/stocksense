@@ -18,12 +18,6 @@ import { ICONS } from '../constants/ui.js'
 import { MD_COMPONENTS } from '../constants/markdown.jsx'
 import { fmtNum, fmtCount, fmtCompact, fmtTime, fmtDate } from '../utils/format.js'
 
-// NSE returns a literal "-" when a field has no value; treat it as empty.
-const clean = (v) => {
-  const s = (v ?? '').toString().trim()
-  return s === '-' ? '' : s
-}
-
 // Rows per page (default 10).
 const PAGE_SIZE = 10
 
@@ -37,8 +31,7 @@ const SORT_OPTIONS = [
   ['turnover', 'Turnover'],
   ['marketCap', 'Market cap'],
   ['created', 'Created'],
-  ['modified', 'Modified'],
-  ['reason', 'Reason']
+  ['modified', 'Modified']
 ]
 
 // Join two formatted values, collapsing to a single dash when both are empty.
@@ -102,7 +95,6 @@ export default function TrendingStocks() {
       case 'turnover': return s.turnover
       case 'marketCap': return s.marketCap
       case 'vwap': return s.vwap
-      case 'reason': return clean(s.reason).toLowerCase()
       case 'created': return s.createdAt ? new Date(s.createdAt).getTime() : null
       case 'modified': return s.modifiedAt ? new Date(s.modifiedAt).getTime() : null
       default: return null
@@ -226,6 +218,7 @@ export default function TrendingStocks() {
             actions={
               <>
                 <SearchInput
+                  id="trending-search"
                   value={query}
                   onChange={setQuery}
                   placeholder="Search symbol (e.g. KITEX)"
@@ -234,6 +227,7 @@ export default function TrendingStocks() {
                 <label className="select-field">
                   <span className="sr-only">Sort by</span>
                   <select
+                    id="trending-sort"
                     value={sort.key ?? ''}
                     onChange={(e) => setSort({ key: e.target.value || null, dir: 'asc' })}
                     aria-label="Sort by"

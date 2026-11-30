@@ -165,9 +165,9 @@ h1 {
   }
 }
 
-/* Modals always sit above the mobile bottom nav and fit the visible viewport */
+/* Modals sit above the mobile bottom nav and stay anchored to the top of the viewport */
 .modal { z-index: 200; }
 @media (max-width: 767px) {
-  .modal { align-items: flex-end; padding: var(--space-3) var(--space-3) calc(var(--space-3) + env(safe-area-inset-bottom)); }
-  .modal-body { max-height: calc(100dvh - 2 * var(--space-3)); border-radius: var(--radius-lg); }
+  .modal { align-items: flex-start; padding: var(--space-3); }
+  .modal-body { height: calc(100dvh - 2 * var(--space-3)); border-radius: var(--radius-lg); }
 }

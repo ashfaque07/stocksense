@@ -1,14 +1,40 @@
 // Modal that shows the % change history for a single trending stock, with one
 // row per refresh (time + % change + LTP).
 
+import { useMemo, useState } from 'react'
 import { ICONS } from '../constants/ui.js'
 import Modal from './Modal.jsx'
-import { fmtNum, fmtCount, fmtCompact, fmtTime, fmtDate } from '../utils/format.js'
+import SegmentedControl from './common/SegmentedControl.jsx'
+import { fmtNum, fmtCount, fmtCompact, fmtTime } from '../utils/format.js'
 
-// NSE returns a literal "-" when a field has no value; treat it as empty.
-const clean = (v) => {
-  const s = (v ?? '').toString().trim()
-  return s === '-' ? '' : s
+// History timeframes: keep one point per N minutes. 'all' shows every refresh.
+const TIMEFRAMES = [
+  { value: 'all', label: 'All', minutes: 0 },
+  { value: '5', label: '5 min', minutes: 5 },
+  { value: '10', label: '10 min', minutes: 10 },
+  { value: '15', label: '15 min', minutes: 15 }
+]
+
+// Allow a little jitter: refreshes land a few seconds either side of the cadence.
+const TOLERANCE_MS = 30 * 1000
+
+// Downsample chronological history so kept points are at least `minutes` apart.
+// The first point is always kept, and so is the latest one (the current state).
+function sampleHistory(history, minutes) {
+  if (!minutes || history.length < 3) return history
+  const gap = minutes * 60 * 1000 - TOLERANCE_MS
+  const kept = []
+  let lastT = -Infinity
+  history.forEach((h) => {
+    const t = new Date(h.time).getTime()
+    if (!Number.isFinite(t) || t - lastT >= gap) {
+      kept.push(h)
+      if (Number.isFinite(t)) lastT = t
+    }
+  })
+  const last = history[history.length - 1]
+  if (kept[kept.length - 1] !== last) kept.push(last)
+  return kept
 }
 
 // Turnover (₹ lakh) with its share of market cap (₹), e.g. "92.23Cr (4.5%)".
@@ -20,13 +46,15 @@ const fmtTurnover = (turnover, marketCap) => {
 }
 
 export default function TrendingHistoryModal({ stock, onClose }) {
+  const [frame, setFrame] = useState('all')
+  const allHistory = stock?.history
+  const minutes = TIMEFRAMES.find((t) => t.value === frame)?.minutes ?? 0
+  const history = useMemo(() => sampleHistory(allHistory || [], minutes), [allHistory, minutes])
+
   if (!stock) return null
 
-  // Oldest first (chronological), numbered 1..n.
-  const history = stock.history || []
+  const total = (allHistory || []).length
   const up = (stock.percentChange ?? 0) >= 0
-  const reason = clean(stock.reason)
-  const exDate = fmtDate(clean(stock.reasonExDate), '')
 
   return (
     <Modal title={`${stock.symbol} · Details`} onClose={onClose}>
@@ -90,22 +118,26 @@ export default function TrendingHistoryModal({ stock, onClose }) {
           <dt>Recommended At</dt>
           <dd>{stock.aiRecommendedAt ? fmtTime(stock.aiRecommendedAt) : '—'}</dd>
         </div>
-        <div>
-          <dt>Reason (Trending)</dt>
-          <dd
-            className="trending-reason"
-            title={reason ? (exDate ? `${reason} · Ex-date: ${exDate}` : reason) : ''}
-          >
-            {reason ? (exDate ? `${reason} · Ex-date: ${exDate}` : reason) : '—'}
-          </dd>
-        </div>
       </dl>
 
-      <h4 className="trending-details-head">History</h4>
+      <div className="history-head">
+        <h4 className="trending-details-head">
+          History{total > 0 && <span className="history-count"> ({history.length}{history.length !== total ? ` of ${total}` : ''})</span>}
+        </h4>
+        {total > 0 && (
+          <SegmentedControl
+            id="history-timeframe"
+            label="History timeframe"
+            options={TIMEFRAMES}
+            value={frame}
+            onChange={setFrame}
+          />
+        )}
+      </div>
       {!history.length ? (
         <p className="info">No history recorded yet for this stock.</p>
       ) : (
-        <div className="trending-table-wrap" style={{ marginTop: 14 }}>
+        <div className="trending-table-wrap history-scroll">
             <table className="trending-table" style={{ minWidth: 'auto' }}>
               <thead>
                 <tr>

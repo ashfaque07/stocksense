@@ -6,7 +6,7 @@
 
 import { timingSafeEqual } from 'node:crypto'
 import { AUTO_TRADE } from '../config/index.js'
-import { getTradeStatus, runCycle, saveAccessToken } from '../services/tradeService.js'
+import { getTradeStatus, runCycle, saveAccessToken, setStrategyMode } from '../services/tradeService.js'
 
 function authorized(provided) {
   const expected = Buffer.from(AUTO_TRADE.adminKey)
@@ -14,7 +14,7 @@ function authorized(provided) {
   return expected.length > 0 && expected.length === given.length && timingSafeEqual(expected, given)
 }
 
-// kind: 'status' | 'run' | 'token'
+// kind: 'status' | 'run' | 'token' | 'mode'
 export async function handleTradeRequest(kind, { method, adminKey, body }) {
   if (!AUTO_TRADE.adminKey) {
     return { status: 503, body: { error: 'Set TRADE_ADMIN_KEY to use trading endpoints.' } }
@@ -28,6 +28,10 @@ export async function handleTradeRequest(kind, { method, adminKey, body }) {
     }
     if (method !== 'POST') return { status: 405, body: { error: 'Method not allowed.' } }
     if (kind === 'run') return { status: 200, body: await runCycle() }
+    if (kind === 'mode') {
+      const strategyModes = await setStrategyMode(String(body?.strategy || ''), String(body?.mode || ''))
+      return { status: 200, body: { strategyModes } }
+    }
 
     const token = String(body?.token || '').trim()
     if (!token) return { status: 400, body: { error: 'Missing token.' } }
@@ -35,7 +39,7 @@ export async function handleTradeRequest(kind, { method, adminKey, body }) {
     return { status: 200, body: { saved: true } }
   } catch (err) {
     console.error('[trade] request failed:', err?.message)
-    return { status: 502, body: { error: err?.message || 'Trade request failed.' } }
+    return { status: err?.status || 502, body: { error: err?.message || 'Trade request failed.' } }
   }
 }
 

@@ -51,11 +51,6 @@ function parseIndianAbbrev(value) {
 
 // Map a raw NSE security row into a clean, UI-friendly object.
 function normalizeStock(row) {
-  // NSE uses a literal "-" to mean "no value"; treat it as empty.
-  const clean = (v) => {
-    const s = (v ?? '').toString().trim()
-    return s === '-' ? '' : s
-  }
   return {
     symbol: row.symbol,
     series: row.series || '',
@@ -71,11 +66,7 @@ function normalizeStock(row) {
     // numbers so the UI can sort/format them: volume as a share count, turnover
     // as ₹ lakh (the unit fmtCompact expects).
     volume: parseIndianAbbrev(row.trade_quantity),
-    turnover: (t => (t == null ? null : t / 1e5))(parseIndianAbbrev(row.turnover)),
-    // Reason the stock is trending (corporate action / event), e.g.
-    // "Dividend - Rs 5.25 Per Share", "Annual General Meeting".
-    reason: clean(row.ca_purpose),
-    reasonExDate: clean(row.ca_ex_dt)
+    turnover: (t => (t == null ? null : t / 1e5))(parseIndianAbbrev(row.turnover))
   }
 }
 

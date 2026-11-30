@@ -1,15 +1,21 @@
 // Service layer: auto trading driven by the trending gainers snapshot.
 //
-// Entry rule: a gainer that is AI-recommended (`aiRecommended`) AND whose
-// intraday-screener stage is a BUY stage (default IMMINENT / COILING).
+// Strategies (src/strategies/) are independent. Each one has its own pick()
+// rules, so each decides for itself which gainers to buy. Every strategy that is
+// not pending runs on every cycle, with its own daily trade limit and its own
+// trade records (a stock may be traded once a day per strategy).
 // Sizing: floor(capital / price) shares, MIS (intraday) market order.
-// Exits (checked on every run): stop-loss, target, or 15:15 IST square-off.
-// Paper mode (default) records trades without calling the broker.
+// Exits (checked on every run, for all strategies): stop-loss, target, or 15:15
+// IST square-off.
+// Paper mode (default) records trades without calling the broker. A strategy
+// places real orders only when ALL of these hold: the server is in live mode
+// (AUTO_TRADE_MODE=live), the strategy is liveCapable, and it was set to "live"
+// in Settings. A strategy set to "off" makes no new entries (open trades still exit).
 
 import { AUTO_TRADE, NSE_BASE, NSE_PATHS } from '../config/index.js'
 import { fetchNseJson } from './nseClient.js'
 import { readTrending, loadHolidays, isMarketOpen, istMinutes, istHolidayKey } from './trendingService.js'
-import { analyzeStore, mergeData } from '../../src/utils/intradayScreener.js'
+import { STRATEGIES } from '../../src/strategies/index.js'
 import { placeMarketOrder, getOrderStatus, cancelOrder } from './upstoxClient.js'
 import {
   reserveTrade,
@@ -23,8 +29,36 @@ import {
 } from '../repositories/tradeRepository.js'
 
 const TOKEN_KEY = 'upstox_access_token'
-const TURNOVER_UNIT = 1e5 // trending turnover is in rupees lakh
-const SCORE_THRESHOLD = 60
+// Strategies that trade: every one whose pick rules are defined. Each picks on
+// its own and is limited on its own, so they never block each other.
+const ACTIVE_STRATEGIES = STRATEGIES.filter((s) => !s.pending)
+
+// Per-strategy choice (off | paper | live), stored as a setting. Unset means paper.
+const STRATEGY_MODES = ['off', 'paper', 'live']
+const modeKey = (id) => `strategy_mode:${id}`
+
+export async function getStrategyModes() {
+  const modes = {}
+  for (const s of ACTIVE_STRATEGIES) {
+    const saved = await getSetting(modeKey(s.id))
+    modes[s.id] = STRATEGY_MODES.includes(saved) ? saved : 'paper'
+  }
+  return modes
+}
+
+export async function setStrategyMode(strategyId, mode) {
+  const fail = (message) => Object.assign(new Error(message), { status: 400 })
+  const strategy = ACTIVE_STRATEGIES.find((s) => s.id === strategyId)
+  if (!strategy) throw fail('Unknown strategy.')
+  if (!STRATEGY_MODES.includes(mode)) throw fail('Mode must be off, paper or live.')
+  if (mode === 'live' && !AUTO_TRADE.live) {
+    throw fail('Live trading is off on the server (set AUTO_TRADE_MODE=live).')
+  }
+  if (mode === 'live' && !strategy.liveCapable) throw fail(`${strategy.name} is not cleared for live trading.`)
+  await setSetting(modeKey(strategyId), mode)
+  // The caller already knows the other strategies' modes, so skip re-reading them.
+  return { [strategyId]: mode }
+}
 
 const round2 = (n) => Math.round(n * 100) / 100
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -76,28 +110,26 @@ async function getLastPrice(symbol) {
   return Number.isFinite(price) && price > 0 ? price : null
 }
 
-// Gainers that are AI-recommended and in a BUY stage, best score first.
-export async function findSignals() {
+// Today's gainers snapshot. Empty when the stored snapshot is from a previous session.
+async function loadCandidates() {
   const snap = await readTrending('gainers')
   const day = istHolidayKey(snap?.dayStartedAt ? new Date(snap.dayStartedAt) : new Date())
-  if (day !== istHolidayKey()) return [] // snapshot is from a previous session
-
-  // Only regular EQ-series stocks can be traded intraday (MIS). BE/BZ/SM etc. are
-  // trade-for-trade or restricted, so they would be rejected or leave a bad position.
-  const picks = (snap?.stocks || [])
-    .filter((s) => !s.stale && s.aiRecommended && s.isin && s.series === 'EQ')
-    .map((s) => ({ ...s, date: day }))
-  if (!picks.length) return []
-
-  return analyzeStore(mergeData({}, picks).store, SCORE_THRESHOLD, TURNOVER_UNIT)
-    // Skip anything that has hit its upper circuit today (r.uc is set if any
-    // snapshot reached the limit): it can't be bought reliably and tends to fade.
-    .filter((r) => !r.uc && AUTO_TRADE.buyStages.includes(r.stage))
-    .sort((a, b) => b.score - a.score)
-    .map((r) => ({ stock: r.s, stage: r.stage, score: r.score, tags: r.tags.map((t) => t[1]) }))
+  if (day !== istHolidayKey()) return { day, stocks: [] }
+  return { day, stocks: snap?.stocks || [] }
 }
 
-async function enter(signal, tradeDate) {
+// Inputs a strategy's pick() may use. Strategies read only what they need.
+const pickContext = (day) => ({ day, buyStages: AUTO_TRADE.buyStages, scanTime: Date.now() })
+
+// Signals for one strategy, best first (a dry run: nothing is bought).
+export async function findSignals(strategyId = 'strategy1') {
+  const strategy = ACTIVE_STRATEGIES.find((s) => s.id === strategyId)
+  if (!strategy) return []
+  const { day, stocks } = await loadCandidates()
+  return strategy.pick(stocks, pickContext(day))
+}
+
+async function enter(signal, tradeDate, strategy, selectedMode) {
   const { stock } = signal
   const ltp = await getLastPrice(stock.symbol)
   if (!ltp) return { symbol: stock.symbol, action: 'skip', reason: 'no price' }
@@ -108,18 +140,20 @@ async function enter(signal, tradeDate) {
   const qty = Math.floor(AUTO_TRADE.capitalPerTrade / ltp)
   if (qty < 1) return { symbol: stock.symbol, action: 'skip', reason: `price ${ltp} above capital` }
 
-  const mode = AUTO_TRADE.live ? 'live' : 'paper'
+  // Real orders need server live mode, a live-capable strategy and the Settings choice.
+  const mode = AUTO_TRADE.live && strategy.liveCapable && selectedMode === 'live' ? 'live' : 'paper'
   const instrumentKey = `NSE_EQ|${stock.isin}`
   const id = await reserveTrade({
     tradeDate,
     symbol: stock.symbol,
     instrumentKey,
     mode,
+    strategy: strategy.id,
     qty,
     entryPrice: ltp,
     slPrice: round2(ltp * (1 - AUTO_TRADE.stopLossPercent / 100)),
     targetPrice: round2(ltp * (1 + AUTO_TRADE.targetPercent / 100)),
-    signal: { stage: signal.stage, score: signal.score, tags: signal.tags }
+    signal: { stage: signal.stage ?? null, score: signal.score, tags: signal.tags }
   })
   if (!id) return { symbol: stock.symbol, action: 'skip', reason: 'already traded today' }
 
@@ -205,13 +239,38 @@ export async function runCycle() {
   }
 
   if (mins >= AUTO_TRADE.entryStartMin && mins < AUTO_TRADE.squareOffMin) {
-    let slots = AUTO_TRADE.maxPositions - (await countTradesForDate(tradeDate))
-    if (slots > 0) {
-      for (const signal of await findSignals()) {
-        if (slots <= 0) break
-        const r = await enter(signal, tradeDate)
-        results.push(r)
-        if (r.action === 'entered') slots--
+    // Each strategy has its own daily limit, so find who still has room first and
+    // only read the snapshot if someone does.
+    const modes = await getStrategyModes()
+    const open = []
+    for (const strategy of ACTIVE_STRATEGIES) {
+      if (modes[strategy.id] === 'off') continue
+      try {
+        const slots = AUTO_TRADE.maxPositions - (await countTradesForDate(tradeDate, strategy.id))
+        if (slots > 0) open.push({ strategy, slots })
+      } catch (err) {
+        console.error(`[trade] could not count ${strategy.id} trades:`, err?.message)
+        results.push({ strategy: strategy.id, action: 'error', error: err?.message })
+      }
+    }
+
+    if (open.length) {
+      const { day, stocks } = await loadCandidates()
+      const ctx = pickContext(day)
+      for (const { strategy, slots: room } of open) {
+        let slots = room
+        // One strategy failing must not stop the others.
+        try {
+          for (const signal of strategy.pick(stocks, ctx)) {
+            if (slots <= 0) break
+            const r = await enter(signal, tradeDate, strategy, modes[strategy.id])
+            results.push({ strategy: strategy.id, ...r })
+            if (r.action === 'entered') slots--
+          }
+        } catch (err) {
+          console.error(`[trade] ${strategy.id} entries failed:`, err?.message)
+          results.push({ strategy: strategy.id, action: 'error', error: err?.message })
+        }
       }
     }
   }
@@ -224,6 +283,8 @@ export async function getTradeStatus() {
   const closed = trades.filter((t) => t.status === 'CLOSED')
   return {
     mode: AUTO_TRADE.live ? 'live' : 'paper',
+    liveEnabled: AUTO_TRADE.live,
+    strategyModes: await getStrategyModes(),
     enabled: AUTO_TRADE.enabled,
     config: {
       capitalPerTrade: AUTO_TRADE.capitalPerTrade,

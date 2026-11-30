@@ -94,7 +94,7 @@ export default function IntradayStocks() {
           />
         </label>
         <label>
-          <input type="checkbox" checked={onlyWatch} onChange={(e) => setOnlyWatch(e.target.checked)} /> Watch-list only
+          <input id="watch-only" type="checkbox" checked={onlyWatch} onChange={(e) => setOnlyWatch(e.target.checked)} /> Watch-list only
         </label>
         <button className="intraday-btn" onClick={reload} disabled={loading || refreshing}>
           {refreshing ? 'Refreshing…' : 'Refresh'}

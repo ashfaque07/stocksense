@@ -78,16 +78,23 @@ a { color: var(--link); }
 
 /* ---------- Modal ---------- */
 .modal {
-  position: fixed; inset: 0; z-index: 100; padding: var(--space-4);
-  display: flex; align-items: center; justify-content: center;
+  position: fixed; inset: 0; z-index: 100; padding: var(--space-6) var(--space-4);
+  display: flex; align-items: flex-start; justify-content: center;
   background: rgba(3, 7, 18, 0.7); backdrop-filter: blur(4px);
 }
 .modal-body {
-  width: 100%; max-width: 680px; max-height: 85vh; overflow: auto; padding: var(--space-5);
+  width: 100%; max-width: 680px; height: calc(100dvh - 2 * var(--space-6)); overflow: auto; padding: var(--space-5);
   background: var(--bg-card); border: 1px solid var(--border-primary); border-radius: var(--radius-lg);
   box-shadow: var(--shadow-lg); scrollbar-width: none;
 }
 .modal-body::-webkit-scrollbar { width: 0; height: 0; }
+
+/* A modal that contains a history table keeps its header/details fixed and scrolls only the table. */
+.modal-body:has(> .history-scroll) { display: flex; flex-direction: column; overflow: hidden; }
+.modal-body:has(> .history-scroll) > * { flex: 0 0 auto; }
+.modal-body > .history-scroll { flex: 1 1 auto; min-height: 0; overflow: auto; margin-top: var(--space-2); scrollbar-width: none; -ms-overflow-style: none; }
+.modal-body > .history-scroll::-webkit-scrollbar { width: 0; height: 0; display: none; }
+
 .modal-head { display: flex; align-items: center; justify-content: space-between; }
 .modal-head h2 { margin: 0; font-size: var(--fs-xl); }
 .close {
@@ -141,7 +148,7 @@ a { color: var(--link); }
 .trending-table .muted { color: var(--text-muted); }
 .trending-table .day-range, .trending-table .circuit { display: flex; flex-direction: column; gap: 2px; font-size: var(--fs-xs); line-height: 1.3; }
 .trending-table .reason { max-width: 220px; white-space: normal; color: var(--text-secondary); font-size: var(--fs-xs); line-height: 1.35; }
-.reason-text, .trending-reason {
+.reason-text {
   display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical;
   overflow: hidden; overflow-wrap: anywhere;
 }
@@ -204,5 +211,5 @@ a { color: var(--link); }
   .trend-actions.report-actions { grid-auto-flow: row; grid-template-columns: 1fr 1fr; }
   .trending-table { font-size: var(--fs-xs); }
   .modal { padding: var(--space-3); }
-  .modal-body { max-height: 92vh; padding: var(--space-4); }
+  .modal-body { height: calc(100dvh - 2 * var(--space-3)); padding: var(--space-4); }
 }

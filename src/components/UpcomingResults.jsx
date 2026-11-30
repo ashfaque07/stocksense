@@ -163,6 +163,7 @@ export default function UpcomingResults() {
       <div className="trending-head">
         <div className="results-filters">
           <input
+            id="results-search"
             type="search"
             className="stock-input"
             placeholder={`${ICONS.search} Search symbol or company…`}
@@ -172,11 +173,11 @@ export default function UpcomingResults() {
           />
           <label className="results-date">
             From
-            <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} aria-label="From date" />
+            <input id="results-from" type="date" value={from} onChange={(e) => setFrom(e.target.value)} aria-label="From date" />
           </label>
           <label className="results-date">
             To
-            <input type="date" value={to} onChange={(e) => setTo(e.target.value)} aria-label="To date" />
+            <input id="results-to" type="date" value={to} onChange={(e) => setTo(e.target.value)} aria-label="To date" />
           </label>
           {hasFilters && (
             <button className="trend-refresh" onClick={clearFilters}>

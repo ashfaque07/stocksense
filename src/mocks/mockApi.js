@@ -2,31 +2,34 @@
 // with fixture data, so every page works without the proxy server or API keys.
 // Enabled via ?mock=1 (see flag.js). Loaded lazily; never used in normal runs.
 
+import { getMockDelay } from './flag.js'
+import { buildDummyTradesPayload } from './dummyTrades.js'
+
 const MIN = 60000
 const iso = (d) => new Date(d).toISOString()
 const ymd = (d) => new Date(d).toISOString().slice(0, 10)
 const addDays = (n) => ymd(Date.now() + n * 86400000)
 
 // ---------- Trending ----------
-// [symbol, ltp, prevClose, volume, turnoverLakh, marketCapRs, reason]
+// [symbol, ltp, prevClose, volume, turnoverLakh, marketCapRs]
 const GAINERS = [
-  ['PRAXIS-RE3', 0.03, 0.02, 1.53e7, 460, 2.1e8, ''],
-  ['GOYALALUM', 8.28, 6.9, 9.14e6, 757, 1.18e9, 'Dividend / Share'],
-  ['DELTACORP', 85.6, 71.34, 6.65e6, 5690, 2.29e10, ''],
-  ['KITEX', 153.58, 127.99, 2.97e6, 43934, 3.06e10, 'Dividend / Share'],
-  ['OMAXAUTO', 230, 194.76, 1.26e6, 2900, 4.9e9, ''],
-  ['KELLTONTEC', 12.99, 11.25, 2.99e6, 388, 6.9e9, ''],
-  ['PILANIINVS', 4370, 3900, 8.2e4, 3580, 4.4e10, 'Bonus'],
-  ['INDOBORAX', 386.4, 333.3, 4.1e5, 1580, 1.2e10, '']
+  ['PRAXIS-RE3', 0.03, 0.02, 1.53e7, 460, 2.1e8],
+  ['GOYALALUM', 8.28, 6.9, 9.14e6, 757, 1.18e9],
+  ['DELTACORP', 85.6, 71.34, 6.65e6, 5690, 2.29e10],
+  ['KITEX', 153.58, 127.99, 2.97e6, 43934, 3.06e10],
+  ['OMAXAUTO', 230, 194.76, 1.26e6, 2900, 4.9e9],
+  ['KELLTONTEC', 12.99, 11.25, 2.99e6, 388, 6.9e9],
+  ['PILANIINVS', 4370, 3900, 8.2e4, 3580, 4.4e10],
+  ['INDOBORAX', 386.4, 333.3, 4.1e5, 1580, 1.2e10]
 ]
 const LOSERS = [
-  ['SHUKRAMED', 118.4, 131.6, 7.2e5, 850, 3.4e9, ''],
-  ['CENTENKA', 842.1, 925.0, 1.1e5, 926, 1.5e10, 'Results'],
-  ['RVHL', 61.25, 66.9, 2.4e6, 1470, 9.8e9, ''],
-  ['SIUNIV', 15.3, 16.7, 3.9e6, 597, 2.2e9, '']
+  ['SHUKRAMED', 118.4, 131.6, 7.2e5, 850, 3.4e9],
+  ['CENTENKA', 842.1, 925.0, 1.1e5, 926, 1.5e10],
+  ['RVHL', 61.25, 66.9, 2.4e6, 1470, 9.8e9],
+  ['SIUNIV', 15.3, 16.7, 3.9e6, 597, 2.2e9]
 ]
 
-function buildStock([symbol, ltp, prev, volume, turnover, marketCap, reason], i, gainers) {
+function buildStock([symbol, ltp, prev, volume, turnover, marketCap], i, gainers) {
   const pct = +(((ltp - prev) / prev) * 100).toFixed(2)
   const high = +(Math.max(ltp, prev) * (gainers ? 1 : 1.01)).toFixed(2)
   const low = +(Math.min(ltp, prev) * (gainers ? 0.99 : 1)).toFixed(2)
@@ -59,8 +62,6 @@ function buildStock([symbol, ltp, prev, volume, turnover, marketCap, reason], i,
     upperCircuit: +(prev * 1.2).toFixed(2),
     lowerCircuit: +(prev * 0.8).toFixed(2),
     priceBand: '20',
-    reason,
-    reasonExDate: reason ? addDays(6) : '',
     createdAt: iso(now - 4 * 3600e3),
     modifiedAt: iso(now - 2 * MIN),
     stale: false,
@@ -175,25 +176,7 @@ const resultsDetail = (symbol) => ({
 })
 
 // ---------- Auto trading ----------
-const tradesPayload = () => {
-  const d = ymd(new Date(Date.now() + 5.5 * 3600e3))
-  const at = (hm) => new Date(`${d}T${hm}+05:30`).toISOString()
-  const mk = (id, symbol, status, qty, entry, sl, target, stage, inT, extra = {}) => ({
-    id, trade_date: d, symbol, mode: 'paper', status, qty, entry_price: entry, sl_price: sl, target_price: target,
-    exit_price: null, exit_reason: null, pnl: null, exit_time: null, entry_time: at(inT), signal: { stage }, error: null, ...extra
-  })
-  return {
-    mode: 'paper',
-    enabled: true,
-    config: { capitalPerTrade: 1000, maxPositions: 3, stopLossPercent: 5, targetPercent: 3 },
-    totalPnl: 31.38,
-    trades: [
-      mk('m1', 'OMAXAUTO', 'OPEN', 4, 229.9, 218.41, 236.8, 'IMMINENT', '10:42:04'),
-      mk('m2', 'KITEX', 'CLOSED', 6, 145.32, 138.05, 149.68, 'COILING', '09:54:05', { exit_price: 150.55, exit_reason: 'TARGET', pnl: 31.38, exit_time: at('10:39:05') }),
-      mk('m3', 'JINDRILL', 'OPEN', 1, 561.35, 533.28, 578.19, 'COILING', '09:43:05')
-    ]
-  }
-}
+const tradesPayload = () => buildDummyTradesPayload()
 
 // ---------- AI text (streamed) ----------
 const AI = {
@@ -236,6 +219,7 @@ function route(url, init) {
     case '/api/trades': return json(tradesPayload())
     case '/api/trade-run': return json({ mode: 'paper', results: [{ symbol: 'KITEX', action: 'hold' }] })
     case '/api/trade-token': return json({ ok: true })
+    case '/api/trade-mode': return json({ strategyModes: { strategy1: 'paper', strategy2: 'paper', strategy3: 'paper' } })
     case '/api/analyze': return streamText(AI.ipo, signal)
     case '/api/analyze-stock': return streamText(AI.stock, signal)
     case '/api/forecast-stock': return streamText(AI.forecast, signal)
@@ -248,11 +232,12 @@ function route(url, init) {
 
 export function installMockApi() {
   const realFetch = window.fetch.bind(window)
+  const delay = getMockDelay()
   window.fetch = async (input, init) => {
     const url = typeof input === 'string' ? input : input?.url || String(input)
     if (!/^(https?:\/\/[^/]+)?\/api\//.test(url)) return realFetch(input, init)
-    await new Promise((r) => setTimeout(r, 250))
+    await new Promise((r) => setTimeout(r, delay))
     return route(url, init) || json({ error: `No mock for ${url}` }, 404)
   }
-  console.info('[mock] Dummy API enabled (open with ?mock=0 to disable)')
+  console.info(`[mock] Dummy API enabled, ${delay}ms latency (use ?mockDelay=ms to change, ?mock=0 to disable)`)
 }

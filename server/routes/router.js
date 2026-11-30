@@ -35,6 +35,11 @@ export async function router(req, res) {
     return
   }
 
+  if (req.url.startsWith('/api/trade-mode')) {
+    await handleTradeNode('mode', req, res)
+    return
+  }
+
   if (req.url.startsWith('/api/trades')) {
     await handleTradeNode('status', req, res)
     return

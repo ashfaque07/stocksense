@@ -176,6 +176,7 @@ export default function Report() {
         <div className="trending-meta">
           <label className="switch" title="Show the latest trending gainers">
             <input
+              id="report-today"
               type="checkbox"
               role="switch"
               checked={todayOnly}

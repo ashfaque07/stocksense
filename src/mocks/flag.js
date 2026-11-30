@@ -16,3 +16,21 @@ export function isMockEnabled() {
     return false
   }
 }
+
+// Simulated API latency in ms (default 2000 so loading skeletons are visible).
+//   Change: open the app with ?mockDelay=500 (remembered for the browser session)
+const DELAY_KEY = 'stocksense-mock-delay'
+const DEFAULT_DELAY = 2000
+
+export function getMockDelay() {
+  try {
+    const param = new URLSearchParams(window.location.search).get('mockDelay')
+    if (param !== null && Number.isFinite(Number(param)) && Number(param) >= 0) {
+      sessionStorage.setItem(DELAY_KEY, String(Math.round(Number(param))))
+    }
+    const stored = Number(sessionStorage.getItem(DELAY_KEY))
+    return sessionStorage.getItem(DELAY_KEY) !== null && Number.isFinite(stored) ? stored : DEFAULT_DELAY
+  } catch {
+    return DEFAULT_DELAY
+  }
+}

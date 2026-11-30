@@ -1,8 +1,11 @@
 // Auto trading dashboard: status, stats, setup, manual controls and trade log.
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { fetchTrades, runTradeCycle, saveUpstoxToken } from '../services/tradeApi.js'
+import { fetchTrades, runTradeCycle } from '../services/tradeApi.js'
 import { isMockEnabled } from '../mocks/flag.js'
+import { buildDummyTradesPayload } from '../mocks/dummyTrades.js'
+import { STRATEGIES, STRATEGY_BY_ID, STRATEGY_FILTERS, strategyOf } from '../strategies/index.js'
+import SegmentedControl from './common/SegmentedControl.jsx'
 
 const KEY_STORAGE = 'tradeAdminKey'
 const fmt = (v) => (v === null || v === undefined ? '-' : Number(v).toFixed(2))
@@ -12,29 +15,8 @@ const fmtTime = (v) =>
   v ? new Date(v).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour12: false }) : '-'
 const todayIst = () => new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10)
 
-// Dummy data for previewing the layout: open the page with ?demo in the URL.
-const DEMO = (() => {
-  const d = todayIst()
-  const at = (hm) => new Date(`${d}T${hm}+05:30`).toISOString()
-  const mk = (id, symbol, status, qty, entry, sl, target, stage, inT, extra = {}) => ({
-    id, trade_date: d, symbol, mode: 'paper', status, qty, entry_price: entry, sl_price: sl,
-    target_price: target, exit_price: null, exit_reason: null, pnl: null, exit_time: null,
-    entry_time: at(inT), signal: { stage }, error: null, ...extra
-  })
-  return {
-    mode: 'paper',
-    enabled: true,
-    config: { capitalPerTrade: 1000, maxPositions: 3, stopLossPercent: 5, targetPercent: 3 },
-    totalPnl: 31.38,
-    trades: [
-      mk('d1', 'OMAXAUTO', 'OPEN', 4, 229.9, 218.41, 236.8, 'IMMINENT', '10:42:04'),
-      mk('d2', 'KITEX', 'CLOSED', 6, 145.32, 138.05, 149.68, 'COILING', '09:54:05', {
-        exit_price: 150.55, exit_reason: 'TARGET', pnl: 31.38, exit_time: at('10:39:05')
-      }),
-      mk('d3', 'JINDRILL', 'OPEN', 1, 561.35, 533.28, 578.19, 'COILING', '09:43:05')
-    ]
-  }
-})()
+// Dummy data for previewing the layout: open the page with ?demo (or ?mock=1) in the URL.
+const DEMO = buildDummyTradesPayload()
 const DEMO_MODE = typeof window !== 'undefined' && (new URLSearchParams(window.location.search).has('demo') || isMockEnabled())
 
 const FILTERS = [
@@ -53,8 +35,11 @@ function StatusBadge({ trade }) {
   )
 }
 
-function StageBadge({ stage }) {
-  return stage ? <span className={`at-stage at-stage-${stage}`}>{stage}</span> : null
+// Strategy 1 signals have a screener stage; stage-less strategies (Strategy 2) show their score.
+function StageBadge({ signal }) {
+  if (signal?.stage) return <span className={`at-stage at-stage-${signal.stage}`}>{signal.stage}</span>
+  if (signal?.score != null) return <span className="at-stage">Score {signal.score}</span>
+  return null
 }
 
 function Stat({ label, value, sub, tone }) {
@@ -68,9 +53,8 @@ function Stat({ label, value, sub, tone }) {
 }
 
 export default function AutoTrading() {
-  const [adminKey, setAdminKey] = useState(() => sessionStorage.getItem(KEY_STORAGE) || '')
-  const [keyDraft, setKeyDraft] = useState(adminKey)
-  const [token, setToken] = useState('')
+  // The admin key is entered and verified on the Settings page; this page only reads it.
+  const adminKey = sessionStorage.getItem(KEY_STORAGE) || ''
   const [data, setData] = useState(null)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
@@ -78,6 +62,7 @@ export default function AutoTrading() {
   const [lastCycle, setLastCycle] = useState('')
   const [filter, setFilter] = useState('all')
   const [date, setDate] = useState('all')
+  const [strategy, setStrategy] = useState('all')
 
   const load = useCallback(async () => {
     if (DEMO_MODE) {
@@ -94,9 +79,8 @@ export default function AutoTrading() {
   }, [adminKey])
 
   useEffect(() => {
-    sessionStorage.setItem(KEY_STORAGE, adminKey)
     load()
-  }, [adminKey, load])
+  }, [load])
 
   const act = async (fn, okText) => {
     setBusy(true)
@@ -122,32 +106,58 @@ export default function AutoTrading() {
       if (o) setLastCycle(o.skipped ? `Skipped: ${o.skipped}` : `${o.mode} mode, ${o.results.length} action(s) taken`)
     })
 
-  const saveToken = () =>
-    act(
-      () => saveUpstoxToken(adminKey, token),
-      () => 'Access token saved.'
-    ).then(() => setToken(''))
-
   const trades = data?.trades || []
   const dates = useMemo(() => [...new Set(trades.map((t) => t.trade_date))], [trades])
   const counts = useMemo(() => {
-    const inDate = trades.filter((t) => date === 'all' || t.trade_date === date)
+    const inDate = trades.filter(
+      (t) => (date === 'all' || t.trade_date === date) && (strategy === 'all' || strategyOf(t) === strategy)
+    )
     return {
       all: inDate.length,
       open: inDate.filter((t) => t.status === 'OPEN').length,
       closed: inDate.filter((t) => t.status === 'CLOSED').length
     }
+  }, [trades, date, strategy])
+
+  // Per-strategy results (respects the date filter) for the comparison cards.
+  const strategyStats = useMemo(() => {
+    const inDate = trades.filter((t) => date === 'all' || t.trade_date === date)
+    const rows = STRATEGIES.map((st) => {
+      const mine = inDate.filter((t) => strategyOf(t) === st.id)
+      const closed = mine.filter((t) => t.status === 'CLOSED' && t.pnl != null)
+      const pnl = closed.reduce((sum, t) => sum + Number(t.pnl), 0)
+      const wins = closed.filter((t) => Number(t.pnl) > 0).length
+      return {
+        ...st,
+        total: mine.length,
+        open: mine.filter((t) => t.status === 'OPEN').length,
+        closed: closed.length,
+        pnl,
+        avg: closed.length ? pnl / closed.length : 0,
+        winRate: closed.length ? (wins / closed.length) * 100 : 0
+      }
+    })
+    const best = rows.filter((r) => r.closed).reduce((a, b) => (!a || b.pnl > a.pnl ? b : a), null)
+    return rows.map((r) => ({ ...r, isBest: !!best && r.id === best.id }))
   }, [trades, date])
   const visible = trades.filter(
     (t) =>
       (date === 'all' || t.trade_date === date) &&
+      (strategy === 'all' || strategyOf(t) === strategy) &&
       (filter === 'all' || t.status === filter.toUpperCase())
   )
 
+  // Summary figures follow the strategy filter, so one strategy's numbers are never
+  // mixed with another's.
+  const scoped = strategy === 'all' ? trades : trades.filter((t) => strategyOf(t) === strategy)
+  const scopeLabel = strategy === 'all' ? 'All strategies' : STRATEGY_BY_ID[strategy]?.name
   const today = todayIst()
-  const todayTrades = trades.filter((t) => t.trade_date === today && ['PENDING', 'OPEN', 'CLOSED'].includes(t.status))
-  const openCount = trades.filter((t) => t.status === 'OPEN').length
-  const todayPnl = trades
+  const todayTrades = scoped.filter((t) => t.trade_date === today && ['PENDING', 'OPEN', 'CLOSED'].includes(t.status))
+  const openCount = scoped.filter((t) => t.status === 'OPEN').length
+  const totalPnl = scoped
+    .filter((t) => t.status === 'CLOSED')
+    .reduce((sum, t) => sum + Number(t.pnl || 0), 0)
+  const todayPnl = scoped
     .filter((t) => t.trade_date === today && t.status === 'CLOSED')
     .reduce((sum, t) => sum + Number(t.pnl || 0), 0)
   const cfg = data?.config
@@ -167,15 +177,6 @@ export default function AutoTrading() {
           </span>
         </div>
         <div className="at-actions">
-          <input
-            className="at-input at-key"
-            type="password"
-            placeholder="Admin key"
-            value={keyDraft}
-            onChange={(e) => setKeyDraft(e.target.value)}
-            onBlur={() => setAdminKey(keyDraft)}
-            onKeyDown={(e) => e.key === 'Enter' && setAdminKey(keyDraft)}
-          />
           <button className="at-btn" onClick={load} disabled={busy || !adminKey}>
             Refresh
           </button>
@@ -186,19 +187,30 @@ export default function AutoTrading() {
       </header>
 
       {error && <p className="error">{error}</p>}
+      {!adminKey && !DEMO_MODE && (
+        <p className="info">Enter and verify the admin key in Settings to load trades.</p>
+      )}
 
       <div className="at-stats">
         <Stat
           label="Total P&L"
-          value={data ? signed(data.totalPnl) : '-'}
-          sub="All closed trades"
-          tone={data ? (data.totalPnl >= 0 ? 'pos' : 'neg') : ''}
+          value={data ? signed(totalPnl) : '-'}
+          sub={`Closed trades · ${scopeLabel}`}
+          tone={data ? (totalPnl >= 0 ? 'pos' : 'neg') : ''}
         />
-        <Stat label="Open positions" value={openCount} sub="Currently active" />
+        <Stat label="Open positions" value={openCount} sub={scopeLabel} />
         <Stat
           label="Trades today"
-          value={cfg ? `${todayTrades.length} / ${cfg.maxPositions}` : '-'}
-          sub={cfg && todayTrades.length >= cfg.maxPositions ? 'Daily limit reached' : 'Daily limit'}
+          value={!cfg ? '-' : strategy === 'all' ? String(todayTrades.length) : `${todayTrades.length} / ${cfg.maxPositions}`}
+          sub={
+            !cfg
+              ? ''
+              : strategy === 'all'
+                ? `Limit ${cfg.maxPositions} per strategy`
+                : todayTrades.length >= cfg.maxPositions
+                  ? 'Daily limit reached'
+                  : 'Daily limit'
+          }
         />
         <Stat
           label="Capital per trade"
@@ -233,22 +245,7 @@ export default function AutoTrading() {
             <div className="at-readonly">{cfg ? cfg.maxPositions : '-'}</div>
           </div>
         </div>
-        <div className="at-token">
-          <h4>Upstox connection</h4>
-          <div className="at-token-row">
-            <input
-              className="at-input"
-              type="password"
-              placeholder="Enter access token (valid for the day)"
-              value={token}
-              onChange={(e) => setToken(e.target.value)}
-            />
-            <button className="at-btn at-btn-primary" onClick={saveToken} disabled={busy || !adminKey || !token}>
-              Save token
-            </button>
-          </div>
-          <small>Your token is stored securely on the server.</small>
-        </div>
+        <p className="at-strat-rule">Admin key, Upstox token and each strategy's Off / Paper / Live are set in Settings.</p>
       </div>
 
       {(lastCycle || message) && (
@@ -259,8 +256,88 @@ export default function AutoTrading() {
       )}
 
       <div className="at-card">
+        <div className="at-strat-head">
+          <h3>Strategy comparison</h3>
+          <span className="at-strat-note">
+            {DEMO_MODE ? 'Demo data for testing' : 'Each strategy picks and trades on its own'}
+            {date !== 'all' ? ` · ${date}` : ''}
+          </span>
+        </div>
+        <div className="at-strats">
+          {strategyStats.map((s) => (
+            <article
+              key={s.id}
+              className={`at-strat ${s.isBest ? 'best' : ''} ${strategy === s.id ? 'selected' : ''}`}
+            >
+              <div className="at-strat-top">
+                <div className="at-strat-name">
+                  <span className="at-strat-title">
+                    <b>{s.name}</b>
+                    {s.rules.length > 0 && (
+                      <span className="at-tip">
+                        <button
+                          type="button"
+                          className="at-tip-btn"
+                          aria-label={`${s.name} rules`}
+                          aria-describedby={`strat-rules-${s.id}`}
+                        >
+                          i
+                        </button>
+                        <ul id={`strat-rules-${s.id}`} role="tooltip" className="at-strat-rules">
+                          {s.rules.map((r) => (
+                            <li key={r}>{r}</li>
+                          ))}
+                        </ul>
+                      </span>
+                    )}
+                  </span>
+                  <small>{s.tagline}</small>
+                </div>
+                {s.isBest && <span className="at-strat-badge">Best so far</span>}
+              </div>
+              <strong className={`at-strat-pnl ${s.closed ? (s.pnl >= 0 ? 'pos' : 'neg') : ''}`}>
+                {s.closed ? signed(s.pnl) : '—'}
+              </strong>
+              <dl className="at-strat-grid">
+                <div>
+                  <dt>Trades</dt>
+                  <dd>{s.total}</dd>
+                </div>
+                <div>
+                  <dt>Win rate</dt>
+                  <dd>{s.closed ? `${s.winRate.toFixed(0)}%` : '—'}</dd>
+                </div>
+                <div>
+                  <dt>Avg P&amp;L</dt>
+                  <dd>{s.closed ? signed(s.avg) : '—'}</dd>
+                </div>
+                <div>
+                  <dt>Open</dt>
+                  <dd>{s.open}</dd>
+                </div>
+              </dl>
+              {s.pending ? (
+                <p className="at-strat-pending">Rules pending. Does not trade yet.</p>
+              ) : (
+                <p className="at-strat-rule">
+                  SL {s.stopLossPercent}% · Target {s.targetPercent}% · {(data?.strategyModes?.[s.id] || 'paper').replace(/^./, (c) => c.toUpperCase())}
+                </p>
+              )}
+            </article>
+          ))}
+        </div>
+      </div>
+
+      <div className="at-card">
         <div className="at-trades-head">
           <h3>Trades</h3>
+          <SegmentedControl
+            id="trade-strategy"
+            label="Strategy"
+            options={STRATEGY_FILTERS}
+            value={strategy}
+            onChange={setStrategy}
+          />
           <div className="at-tabs" role="tablist">
             {FILTERS.map(([key, label]) => (
               <button
@@ -274,7 +351,7 @@ export default function AutoTrading() {
               </button>
             ))}
           </div>
-          <select className="at-input at-date" value={date} onChange={(e) => setDate(e.target.value)}>
+          <select id="trade-date" aria-label="Trade date" className="at-input at-date" value={date} onChange={(e) => setDate(e.target.value)}>
             <option value="all">All dates</option>
             {dates.map((d) => (
               <option key={d} value={d}>
@@ -289,7 +366,7 @@ export default function AutoTrading() {
           <table className="at-table">
             <thead>
               <tr>
-                {['Symbol', 'Status', 'Qty', 'Entry', 'Stop loss', 'Target', 'Exit', 'P&L', 'Time in', 'Time out', 'Signal'].map(
+                {['Symbol', 'Strategy', 'Status', 'Qty', 'Entry', 'Stop loss', 'Target', 'Exit', 'P&L', 'Time in', 'Time out', 'Signal'].map(
                   (h) => (
                     <th key={h}>{h}</th>
                   )
@@ -302,6 +379,13 @@ export default function AutoTrading() {
                   <td className="at-sym">
                     <b>{t.symbol}</b>
                     <small>{t.mode === 'live' ? 'Live trade' : 'Paper trade'}</small>
+                  </td>
+                  <td>
+                    {STRATEGY_BY_ID[strategyOf(t)] ? (
+                      <span className="at-strat-tag">{STRATEGY_BY_ID[strategyOf(t)].name}</span>
+                    ) : (
+                      '—'
+                    )}
                   </td>
                   <td>
                     <StatusBadge trade={t} />
@@ -317,7 +401,7 @@ export default function AutoTrading() {
                   <td>{fmtTime(t.entry_time)}</td>
                   <td>{t.exit_time ? fmtTime(t.exit_time) : '—'}</td>
                   <td>
-                    <StageBadge stage={t.signal?.stage} />
+                    <StageBadge signal={t.signal} />
                   </td>
                 </tr>
               ))}
@@ -335,7 +419,10 @@ export default function AutoTrading() {
                   <small>{t.mode === 'live' ? 'Live trade' : 'Paper trade'}</small>
                 </div>
                 <StatusBadge trade={t} />
-                <StageBadge stage={t.signal?.stage} />
+                {STRATEGY_BY_ID[strategyOf(t)] && (
+                  <span className="at-strat-tag">{STRATEGY_BY_ID[strategyOf(t)].name}</span>
+                )}
+                <StageBadge signal={t.signal} />
                 {t.pnl != null && (
                   <strong className={`at-trade-pnl ${Number(t.pnl) >= 0 ? 'pos' : 'neg'}`}>{signed(t.pnl)}</strong>
                 )}

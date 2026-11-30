@@ -2,8 +2,10 @@
 //
 // Storage backend (no database, so no always-on compute cost):
 //   - On Netlify/serverless: Netlify Blobs. One blob per trade, keyed
-//     `trade:<tradeDate>:<symbol>`, which also gives the (trade_date, symbol)
-//     uniqueness guard via an atomic `onlyIfNew` write. Settings are `setting:<key>`.
+//     `trade:<tradeDate>:<symbol>` (Strategy 1) or
+//     `trade:<tradeDate>:<strategy>:<symbol>` (other strategies), which also gives the
+//     one-trade-per-stock-per-day-per-strategy guard via an atomic `onlyIfNew`
+//     write. Settings are `setting:<key>`.
 //   - Locally: a JSON map on disk (server/data/trades.json).
 //
 // Trade records keep the snake_case shape the UI and service already use.
@@ -18,7 +20,14 @@ const TRADE_PREFIX = 'trade:'
 const SETTING_PREFIX = 'setting:'
 const OPEN_SCAN_DAYS = 4 // look back this many days for OPEN trades (covers weekends)
 
-const tradeKey = (tradeDate, symbol) => `${TRADE_PREFIX}${tradeDate}:${symbol}`
+// Strategy 1 predates strategy tagging, so it keeps the original key: existing
+// trades and the one-trade-per-stock-per-day guard stay valid. Every other
+// strategy gets its own key, so strategies never block each other on a stock.
+const LEGACY_STRATEGY = 'strategy1'
+const tradeKey = (tradeDate, symbol, strategy) =>
+  strategy && strategy !== LEGACY_STRATEGY
+    ? `${TRADE_PREFIX}${tradeDate}:${strategy}:${symbol}`
+    : `${TRADE_PREFIX}${tradeDate}:${symbol}`
 
 // Fresh store per call: a cached store holds a request-scoped token that expires
 // on warm Lambdas. Strong consistency so reads see writes from previous runs.
@@ -85,7 +94,7 @@ async function readTrades(kv, keys) {
 // for that symbol already exists today (atomic, guards against concurrent runs).
 export async function reserveTrade(t) {
   const kv = await backend()
-  const id = tradeKey(t.tradeDate, t.symbol)
+  const id = tradeKey(t.tradeDate, t.symbol, t.strategy)
   const created = await kv.setIfNew(id, {
     id,
     seq: Date.now(),
@@ -93,6 +102,7 @@ export async function reserveTrade(t) {
     symbol: t.symbol,
     instrument_key: t.instrumentKey,
     mode: t.mode,
+    strategy: t.strategy ?? null,
     status: 'PENDING',
     qty: t.qty,
     entry_price: t.entryPrice,
@@ -156,10 +166,16 @@ export async function listOpenTrades() {
   return trades.filter((t) => t.status === 'OPEN').sort((a, b) => a.seq - b.seq)
 }
 
-export async function countTradesForDate(tradeDate) {
+// Trades that count toward a strategy's daily limit. Untagged trades (made before
+// strategies existed) belong to Strategy 1. Omit `strategy` to count all of them.
+export async function countTradesForDate(tradeDate, strategy) {
   const kv = await backend()
   const trades = await readTrades(kv, await kv.list(`${TRADE_PREFIX}${tradeDate}:`))
-  return trades.filter((t) => ['PENDING', 'OPEN', 'CLOSED'].includes(t.status)).length
+  return trades.filter(
+    (t) =>
+      ['PENDING', 'OPEN', 'CLOSED'].includes(t.status) &&
+      (!strategy || (t.strategy || LEGACY_STRATEGY) === strategy)
+  ).length
 }
 
 export async function listTrades(limit = 200) {
