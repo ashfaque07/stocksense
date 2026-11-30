@@ -30,17 +30,17 @@ export default function IpoCard({ ipo, index, analyzing, onAnalyze }) {
       </div>
 
       <ul className="details">
-        {ipo.priceBand !== '—' && <li><span>Price</span>{ipo.priceBand}</li>}
-        {ipo.lotSize !== '—' && <li><span>Lot Size</span>{ipo.lotSize}</li>}
-        {ipo.issueSize !== '—' && <li><span>Issue Size</span>{ipo.issueSize}</li>}
+        {ipo.priceBand !== '—' && <li><span>Price band</span>{ipo.priceBand}</li>}
+        {ipo.lotSize !== '—' && <li><span>Lot size</span>{ipo.lotSize}</li>}
+        {ipo.issueSize !== '—' && <li><span>Issue size</span>{ipo.issueSize}</li>}
         {ipo.pe !== '—' && <li><span>P/E</span>{ipo.pe}</li>}
         {ipo.subscription !== '—' && <li><span>Subscription</span>{ipo.subscription}</li>}
-        {ipo.openDate && <li><span>Open</span>{ipo.openDate}</li>}
-        {ipo.closeDate && <li><span>Close</span>{ipo.closeDate}</li>}
+        <li><span>Anchor</span>{ipo.anchor ? `${ICONS.yes} Yes` : `${ICONS.no} No`}</li>
+        {ipo.openDate && <li><span>Opens</span>{ipo.openDate}</li>}
+        {ipo.closeDate && <li><span>Closes</span>{ipo.closeDate}</li>}
         {ipo.boaDate && <li><span>Allotment</span>{ipo.boaDate}</li>}
         {ipo.listingDate && <li><span>Listing</span>{ipo.listingDate}</li>}
-        <li><span>Anchor</span>{ipo.anchor ? `${ICONS.yes} Yes` : `${ICONS.no} No`}</li>
-        {ipo.updatedOn && <li><span>Updated</span>{ipo.updatedOn}</li>}
+        {ipo.updatedOn && <li className="details-updated"><span>Updated</span>{ipo.updatedOn}</li>}
       </ul>
 
       <button className="analyze" onClick={() => onAnalyze(ipo, index)} disabled={analyzing === index}>

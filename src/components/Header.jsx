@@ -34,7 +34,7 @@ const HEADINGS = {
   trending: {
     title: 'Trending Stocks',
     logo: ICONS.trending,
-    subtitle: 'Live NSE top gainers & losers, auto refreshed through the trading day.'
+    subtitle: 'Live NSE gainers & losers.'
   },
   results: {
     title: 'Upcoming Results',
@@ -55,6 +55,11 @@ const HEADINGS = {
     title: 'Guide',
     logo: ICONS.guide,
     subtitle: 'What the report fields, verdict statements, categories and colours mean.'
+  },
+  settings: {
+    title: 'Settings',
+    logo: ICONS.settings,
+    subtitle: 'Admin key, Upstox token, and Off / Paper / Live for each strategy.'
   }
 }
 

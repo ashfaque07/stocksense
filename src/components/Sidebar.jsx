@@ -1,6 +1,6 @@
-// Side navigation with a mobile hamburger drawer.
+// Navigation: desktop sidebar, mobile drawer, bottom bar and More menu.
 
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { ICONS } from '../constants/ui.js'
 
 const NAV_ITEMS = [
@@ -13,51 +13,103 @@ const NAV_ITEMS = [
   { id: 'sectors', label: 'Sector Rotation', icon: ICONS.sectors },
   { id: 'report', label: 'Report', icon: ICONS.report },
   { id: 'guide', label: 'Guide', icon: ICONS.guide },
+  { id: 'settings', label: 'Settings', icon: ICONS.settings },
 ]
 
-export default function Sidebar({ view, onSelect, open = false, onClose }) {
-  // Lock page scroll while the mobile drawer is open.
-  useEffect(() => {
-    document.body.classList.toggle('no-scroll', open)
-    return () => document.body.classList.remove('no-scroll')
-  }, [open])
+const PRIMARY_ITEMS = NAV_ITEMS.slice(0, 4)
+const MORE_ITEMS = NAV_ITEMS.slice(4)
 
-  const select = (id) => {
-    onSelect(id)
+export default function Sidebar({ view, onSelect, open = false, onClose }) {
+  const [moreOpen, setMoreOpen] = useState(false)
+  const sheetOpen = open || moreOpen
+
+  const dismiss = () => {
+    setMoreOpen(false)
     onClose?.()
   }
 
+  // Lock page scroll while an overlay is open; Escape closes it.
+  useEffect(() => {
+    document.body.classList.toggle('no-scroll', sheetOpen)
+    if (!sheetOpen) return undefined
+    const onKey = (e) => {
+      if (e.key === 'Escape') {
+        setMoreOpen(false)
+        onClose?.()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => {
+      document.body.classList.remove('no-scroll')
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [sheetOpen, onClose])
+
+  const select = (id) => {
+    onSelect(id)
+    dismiss()
+  }
+
+  const renderItem = (item) => (
+    <button
+      key={item.id}
+      className={`nav-item ${view === item.id ? 'active' : ''}`}
+      aria-current={view === item.id ? 'page' : undefined}
+      title={item.label}
+      onClick={() => select(item.id)}
+    >
+      <span className="nav-item-icon" aria-hidden="true">{item.icon}</span>
+      <span className="nav-item-label">{item.label}</span>
+    </button>
+  )
+
+  const moreActive = MORE_ITEMS.some((item) => item.id === view)
+
   return (
     <>
-      {open && <div className="sidebar-overlay" onClick={onClose} />}
+      {sheetOpen && <div className="sidebar-overlay" onClick={dismiss} />}
 
       <aside className={`sidebar ${open ? 'open' : ''}`}>
         <div className="sidebar-head">
           <span className="sidebar-brand">
             <img className="logo logo-img" src={ICONS.favicon} alt="" /> StockSense
           </span>
-          <button
-            className="sidebar-close"
-            onClick={onClose}
-            aria-label="Close navigation"
-          >
+          <button className="sidebar-close" onClick={onClose} aria-label="Close navigation">
             {ICONS.close}
           </button>
         </div>
-
-        <nav className="sidebar-nav">
-          {NAV_ITEMS.map((item) => (
-            <button
-              key={item.id}
-              className={`nav-item ${view === item.id ? 'active' : ''}`}
-              onClick={() => select(item.id)}
-            >
-              <span className="nav-item-icon">{item.icon}</span>
-              <span className="nav-item-label">{item.label}</span>
-            </button>
-          ))}
+        <nav className="sidebar-nav" aria-label="Primary">
+          {NAV_ITEMS.map(renderItem)}
         </nav>
       </aside>
+
+      {moreOpen && (
+        <div className="more-sheet" role="dialog" aria-label="More pages">
+          {MORE_ITEMS.map(renderItem)}
+        </div>
+      )}
+
+      <nav className="bottom-nav" aria-label="Primary mobile">
+        {PRIMARY_ITEMS.map((item) => (
+          <button
+            key={item.id}
+            className={`bottom-nav-item ${view === item.id ? 'active' : ''}`}
+            aria-current={view === item.id ? 'page' : undefined}
+            onClick={() => select(item.id)}
+          >
+            <span className="bottom-nav-icon" aria-hidden="true">{item.icon}</span>
+            <span className="bottom-nav-label">{item.label}</span>
+          </button>
+        ))}
+        <button
+          className={`bottom-nav-item ${moreActive || moreOpen ? 'active' : ''}`}
+          aria-expanded={moreOpen}
+          onClick={() => setMoreOpen((v) => !v)}
+        >
+          <span className="bottom-nav-icon" aria-hidden="true">{ICONS.menu}</span>
+          <span className="bottom-nav-label">More</span>
+        </button>
+      </nav>
     </>
   )
 }

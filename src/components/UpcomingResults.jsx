@@ -52,6 +52,15 @@ const fmtNum = (v) => {
 
 const PAGE_SIZE = 20
 
+// Split a purpose string into short chips ("Financial Results/Dividend" -> Results, Dividend).
+const purposeChips = (purpose) => {
+  const parts = String(purpose || '')
+    .split(/[\/,;]|\band\b/i)
+    .map((p) => p.replace(/financial\s+/i, '').trim())
+    .filter(Boolean)
+  return [...new Set(parts)]
+}
+
 // Number of recent quarters shown in the stock-details view (matches the
 // server's QUARTERS_TO_SHOW).
 const QUARTERS_TO_SHOW = 4
@@ -159,10 +168,17 @@ export default function UpcomingResults() {
   const hasFilters = search || from || to
 
   return (
-    <section className="trending">
-      <div className="trending-head">
+    <section className="trending results-page">
+      <div className="results-title-row">
+        <div className="results-stats">
+          {!loading && <span>{filtered.length} companies</span>}
+          {timestamp && <span>Updated {fmtDate(timestamp)}</span>}
+        </div>
+      </div>
+      <div className="trending-head results-toolbar">
         <div className="results-filters">
           <input
+            id="results-search"
             type="search"
             className="stock-input"
             placeholder={`${ICONS.search} Search symbol or company…`}
@@ -172,23 +188,17 @@ export default function UpcomingResults() {
           />
           <label className="results-date">
             From
-            <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} aria-label="From date" />
+            <input id="results-from" type="date" value={from} onChange={(e) => setFrom(e.target.value)} aria-label="From date" />
           </label>
           <label className="results-date">
             To
-            <input type="date" value={to} onChange={(e) => setTo(e.target.value)} aria-label="To date" />
+            <input id="results-to" type="date" value={to} onChange={(e) => setTo(e.target.value)} aria-label="To date" />
           </label>
           {hasFilters && (
             <button className="trend-refresh" onClick={clearFilters}>
               Clear
             </button>
           )}
-        </div>
-        <div className="trend-actions results-meta">
-          <div className="trending-times">
-            {!loading && <span className="trending-time">{filtered.length} companies</span>}
-            {timestamp && <span className="trending-time">Updated {fmtDate(timestamp)}</span>}
-          </div>
         </div>
       </div>
 
@@ -208,14 +218,14 @@ export default function UpcomingResults() {
         />
       ) : (
         !!filtered.length && (
-          <div className="trending-table-wrap">
-            <table className="trending-table">
+          <div className="results-panel">
+          <div className="trending-table-wrap results-table-wrap">
+            <table className="trending-table results-table">
               <thead>
                 <tr>
                   <th>#</th>
-                  <th className="ta-left sortable" onClick={() => onSort('symbol')}>Symbol{sortIcon('symbol')}</th>
-                  <th className="ta-left sortable" onClick={() => onSort('company')}>Company{sortIcon('company')}</th>
-                  <th className="sortable" onClick={() => onSort('date')}>Result Date{sortIcon('date')}</th>
+                  <th className="ta-left sortable" onClick={() => onSort('symbol')}>Symbol / Company{sortIcon('symbol')}</th>
+                  <th className="sortable" onClick={() => onSort('date')}>Result date{sortIcon('date')}</th>
                   <th className="ta-left sortable" onClick={() => onSort('purpose')}>Purpose{sortIcon('purpose')}</th>
                   <th>AI</th>
                 </tr>
@@ -232,11 +242,13 @@ export default function UpcomingResults() {
                       >
                         {r.symbol}
                       </button>
+                      <div className="res-company" title={r.company}>{r.company || '—'}</div>
                     </td>
-                    <td className="ta-left" title={r.company}>{r.company || '—'}</td>
                     <td>{fmtDate(r.date)}</td>
                     <td className="ta-left reason" title={r.description || r.purpose}>
-                      <span className="reason-text">{r.purpose || '—'}</span>
+                      <span className="res-chips">
+                        {purposeChips(r.purpose).map((c) => <span key={c} className="res-chip">{c}</span>)}
+                      </span>
                     </td>
                     <td>
                       <button
@@ -252,6 +264,31 @@ export default function UpcomingResults() {
                 ))}
               </tbody>
             </table>
+          </div>
+          <ul className="res-cards">
+            {paged.map((r, i) => (
+              <li key={`${r.symbol}-c-${i}`} className="res-card">
+                <div className="res-card-main">
+                  <button className="link-btn res-card-sym" onClick={() => openDetail(r)}>{r.symbol}</button>
+                  <span className="res-card-date">{fmtDate(r.date)}</span>
+                </div>
+                <div className="res-card-sub">
+                  <div>
+                    <div className="res-company">{r.company || '—'}</div>
+                    <span className="res-chips">
+                      {purposeChips(r.purpose).map((c) => <span key={c} className="res-chip">{c}</span>)}
+                    </span>
+                  </div>
+                  <button className="trend-ai-btn" onClick={() => analyze(r)} disabled={analyzing} title="AI: what to expect from this result">
+                    {ICONS.ai}
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+          <div className="res-footer">
+            Showing {paged.length} of {filtered.length} companies
+          </div>
           </div>
         )
       )}

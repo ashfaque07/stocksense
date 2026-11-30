@@ -24,6 +24,7 @@ export default function StockAnalyzer({ result, streaming, error, query, mode, a
           value={input}
           onChange={(e) => setInput(e.target.value)}
           aria-label="Stock name or ticker"
+          id="stock-input"
         />
         <button type="submit" className="stock-btn" disabled={streaming || !input.trim()}>
           {streaming && mode === 'analysis' ? 'Analyzing…' : `${ICONS.search} Analyze`}

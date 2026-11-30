@@ -205,7 +205,7 @@ Manual calls (header `x-admin-key: <TRADE_ADMIN_KEY>`):
 | `AUTO_TRADE_TARGET_PERCENT` | Target % | `3` |
 | `AUTO_TRADE_STAGES` | Stages that trigger a buy | `IMMINENT,COILING` |
 | `UPSTOX_API_KEY`, `UPSTOX_PIN`, `UPSTOX_TOTP_SECRET` | Daily token login | none |
-| `DATABASE_URL` / `NETLIFY_DATABASE_URL` | Postgres for trades and token | none |
+| (none) | Trades and token are stored in Netlify Blobs (locally: `server/data/trades.json`) | n/a |
 
 Local `.env` is not used by Netlify. Set the same values in the Netlify site settings.
 

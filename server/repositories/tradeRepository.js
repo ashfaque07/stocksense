@@ -1,122 +1,195 @@
-// Repository: auto-trade orders and settings in Netlify Database (Postgres/Neon).
+// Repository: auto-trade orders and settings.
 //
-// Connection: `@netlify/neon` reads NETLIFY_DATABASE_URL (set automatically on
-// Netlify). For local runs set NETLIFY_DATABASE_URL or DATABASE_URL in .env.
+// Storage backend (no database, so no always-on compute cost):
+//   - On Netlify/serverless: Netlify Blobs. One blob per trade, keyed
+//     `trade:<tradeDate>:<symbol>` (Strategy 1) or
+//     `trade:<tradeDate>:<strategy>:<symbol>` (other strategies), which also gives the
+//     one-trade-per-stock-per-day-per-strategy guard via an atomic `onlyIfNew`
+//     write. Settings are `setting:<key>`.
+//   - Locally: a JSON map on disk (server/data/trades.json).
+//
+// Trade records keep the snake_case shape the UI and service already use.
 
-import { neon } from '@netlify/neon'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
+import { TRENDING_FILE, IS_SERVERLESS } from '../config/index.js'
 
-let schemaReady = null
+const BLOB_STORE = 'stocksense'
+const LOCAL_FILE = join(dirname(TRENDING_FILE), 'trades.json')
+const TRADE_PREFIX = 'trade:'
+const SETTING_PREFIX = 'setting:'
+const OPEN_SCAN_DAYS = 4 // look back this many days for OPEN trades (covers weekends)
 
-function getSql() {
-  const url = process.env.NETLIFY_DATABASE_URL || process.env.DATABASE_URL
-  if (!url) throw new Error('Database not configured (NETLIFY_DATABASE_URL missing).')
-  return neon(url)
+// Strategy 1 predates strategy tagging, so it keeps the original key: existing
+// trades and the one-trade-per-stock-per-day guard stay valid. Every other
+// strategy gets its own key, so strategies never block each other on a stock.
+const LEGACY_STRATEGY = 'strategy1'
+const tradeKey = (tradeDate, symbol, strategy) =>
+  strategy && strategy !== LEGACY_STRATEGY
+    ? `${TRADE_PREFIX}${tradeDate}:${strategy}:${symbol}`
+    : `${TRADE_PREFIX}${tradeDate}:${symbol}`
+
+// Fresh store per call: a cached store holds a request-scoped token that expires
+// on warm Lambdas. Strong consistency so reads see writes from previous runs.
+async function blobStore() {
+  const { getStore } = await import('@netlify/blobs')
+  return getStore({ name: BLOB_STORE, consistency: 'strong' })
 }
 
-async function ensureSchema(sql) {
-  if (!schemaReady) {
-    schemaReady = (async () => {
-      await sql`
-        CREATE TABLE IF NOT EXISTS trade_orders (
-          id SERIAL PRIMARY KEY,
-          trade_date TEXT NOT NULL,
-          symbol TEXT NOT NULL,
-          instrument_key TEXT,
-          mode TEXT NOT NULL,
-          status TEXT NOT NULL,
-          qty INTEGER NOT NULL,
-          entry_price NUMERIC,
-          entry_order_id TEXT,
-          entry_time TIMESTAMPTZ DEFAULT now(),
-          sl_price NUMERIC,
-          target_price NUMERIC,
-          exit_price NUMERIC,
-          exit_order_id TEXT,
-          exit_time TIMESTAMPTZ,
-          exit_reason TEXT,
-          pnl NUMERIC,
-          signal JSONB,
-          error TEXT,
-          UNIQUE (trade_date, symbol)
-        )`
-      await sql`
-        CREATE TABLE IF NOT EXISTS trade_settings (
-          key TEXT PRIMARY KEY,
-          value TEXT NOT NULL,
-          updated_at TIMESTAMPTZ DEFAULT now()
-        )`
-    })().catch((err) => {
-      schemaReady = null
-      throw err
-    })
+async function readLocal() {
+  try {
+    return JSON.parse(await readFile(LOCAL_FILE, 'utf8')) || {}
+  } catch {
+    return {}
   }
-  await schemaReady
 }
 
-async function db() {
-  const sql = getSql()
-  await ensureSchema(sql)
-  return sql
+async function writeLocal(map) {
+  await mkdir(dirname(LOCAL_FILE), { recursive: true })
+  await writeFile(LOCAL_FILE, JSON.stringify(map, null, 2), 'utf8')
 }
 
-// Reserve (trade_date, symbol). Returns the new row id, or null when a trade
-// for that symbol already exists today (also guards against concurrent runs).
+// Minimal key/value backend: get, set, setIfNew (returns boolean), list(prefix) -> keys.
+async function backend() {
+  if (IS_SERVERLESS) {
+    const store = await blobStore()
+    return {
+      get: async (key) => (await store.get(key, { type: 'json' })) ?? null,
+      set: (key, value) => store.setJSON(key, value),
+      setIfNew: async (key, value) => (await store.setJSON(key, value, { onlyIfNew: true })).modified,
+      list: async (prefix) => (await store.list({ prefix })).blobs.map((b) => b.key)
+    }
+  }
+  return {
+    get: async (key) => (await readLocal())[key] ?? null,
+    set: async (key, value) => {
+      const map = await readLocal()
+      map[key] = value
+      await writeLocal(map)
+    },
+    setIfNew: async (key, value) => {
+      const map = await readLocal()
+      if (key in map) return false
+      map[key] = value
+      await writeLocal(map)
+      return true
+    },
+    list: async (prefix) => Object.keys(await readLocal()).filter((k) => k.startsWith(prefix))
+  }
+}
+
+// A trade id is its storage key.
+async function updateTrade(id, patch) {
+  const kv = await backend()
+  const trade = await kv.get(id)
+  if (!trade) throw new Error(`Trade not found: ${id}`)
+  await kv.set(id, { ...trade, ...patch })
+}
+
+async function readTrades(kv, keys) {
+  return (await Promise.all(keys.map((k) => kv.get(k)))).filter(Boolean)
+}
+
+// Reserve (trade_date, symbol). Returns the new trade id, or null when a trade
+// for that symbol already exists today (atomic, guards against concurrent runs).
 export async function reserveTrade(t) {
-  const sql = await db()
-  const rows = await sql`
-    INSERT INTO trade_orders (trade_date, symbol, instrument_key, mode, status, qty, entry_price, sl_price, target_price, signal)
-    VALUES (${t.tradeDate}, ${t.symbol}, ${t.instrumentKey}, ${t.mode}, 'PENDING', ${t.qty}, ${t.entryPrice}, ${t.slPrice}, ${t.targetPrice}, ${JSON.stringify(t.signal)})
-    ON CONFLICT (trade_date, symbol) DO NOTHING
-    RETURNING id`
-  return rows[0]?.id ?? null
+  const kv = await backend()
+  const id = tradeKey(t.tradeDate, t.symbol, t.strategy)
+  const created = await kv.setIfNew(id, {
+    id,
+    seq: Date.now(),
+    trade_date: t.tradeDate,
+    symbol: t.symbol,
+    instrument_key: t.instrumentKey,
+    mode: t.mode,
+    strategy: t.strategy ?? null,
+    status: 'PENDING',
+    qty: t.qty,
+    entry_price: t.entryPrice,
+    entry_order_id: null,
+    entry_time: new Date().toISOString(),
+    sl_price: t.slPrice,
+    target_price: t.targetPrice,
+    exit_price: null,
+    exit_order_id: null,
+    exit_time: null,
+    exit_reason: null,
+    pnl: null,
+    signal: t.signal ?? null,
+    error: null
+  })
+  return created ? id : null
 }
 
 export async function markEntry(id, { status, entryOrderId, entryPrice, qty, error }) {
-  const sql = await db()
-  await sql`
-    UPDATE trade_orders
-    SET status = ${status}, entry_order_id = ${entryOrderId ?? null},
-        entry_price = COALESCE(${entryPrice ?? null}, entry_price),
-        qty = COALESCE(${qty ?? null}, qty), error = ${error ?? null}
-    WHERE id = ${id}`
+  const kv = await backend()
+  const trade = await kv.get(id)
+  if (!trade) throw new Error(`Trade not found: ${id}`)
+  await kv.set(id, {
+    ...trade,
+    status,
+    entry_order_id: entryOrderId ?? null,
+    entry_price: entryPrice ?? trade.entry_price,
+    qty: qty ?? trade.qty,
+    error: error ?? null
+  })
 }
 
 export async function markExit(id, { exitPrice, exitOrderId, reason, pnl, error }) {
-  const sql = await db()
-  await sql`
-    UPDATE trade_orders
-    SET status = 'CLOSED', exit_price = ${exitPrice}, exit_order_id = ${exitOrderId ?? null},
-        exit_reason = ${reason}, exit_time = now(), pnl = ${pnl}, error = ${error ?? null}
-    WHERE id = ${id}`
+  await updateTrade(id, {
+    status: 'CLOSED',
+    exit_price: exitPrice,
+    exit_order_id: exitOrderId ?? null,
+    exit_reason: reason,
+    exit_time: new Date().toISOString(),
+    pnl,
+    error: error ?? null
+  })
+}
+
+function recentDates(days) {
+  const out = []
+  const now = Date.now()
+  for (let i = 0; i < days; i++) {
+    // IST date (UTC+5:30), matching the trade_date written by the service.
+    out.push(new Date(now + 5.5 * 3600e3 - i * 86400e3).toISOString().slice(0, 10))
+  }
+  return out
 }
 
 export async function listOpenTrades() {
-  const sql = await db()
-  return sql`SELECT * FROM trade_orders WHERE status = 'OPEN' ORDER BY id`
+  const kv = await backend()
+  const keys = (
+    await Promise.all(recentDates(OPEN_SCAN_DAYS).map((d) => kv.list(`${TRADE_PREFIX}${d}:`)))
+  ).flat()
+  const trades = await readTrades(kv, keys)
+  return trades.filter((t) => t.status === 'OPEN').sort((a, b) => a.seq - b.seq)
 }
 
-export async function countTradesForDate(tradeDate) {
-  const sql = await db()
-  const rows = await sql`
-    SELECT count(*)::int AS n FROM trade_orders
-    WHERE trade_date = ${tradeDate} AND status IN ('PENDING', 'OPEN', 'CLOSED')`
-  return rows[0].n
+// Trades that count toward a strategy's daily limit. Untagged trades (made before
+// strategies existed) belong to Strategy 1. Omit `strategy` to count all of them.
+export async function countTradesForDate(tradeDate, strategy) {
+  const kv = await backend()
+  const trades = await readTrades(kv, await kv.list(`${TRADE_PREFIX}${tradeDate}:`))
+  return trades.filter(
+    (t) =>
+      ['PENDING', 'OPEN', 'CLOSED'].includes(t.status) &&
+      (!strategy || (t.strategy || LEGACY_STRATEGY) === strategy)
+  ).length
 }
 
 export async function listTrades(limit = 200) {
-  const sql = await db()
-  return sql`SELECT * FROM trade_orders ORDER BY id DESC LIMIT ${limit}`
+  const kv = await backend()
+  const trades = await readTrades(kv, await kv.list(TRADE_PREFIX))
+  return trades.sort((a, b) => b.seq - a.seq).slice(0, limit)
 }
 
 export async function getSetting(key) {
-  const sql = await db()
-  const rows = await sql`SELECT value FROM trade_settings WHERE key = ${key}`
-  return rows[0]?.value ?? null
+  const kv = await backend()
+  return (await kv.get(`${SETTING_PREFIX}${key}`)) ?? null
 }
 
 export async function setSetting(key, value) {
-  const sql = await db()
-  await sql`
-    INSERT INTO trade_settings (key, value) VALUES (${key}, ${value})
-    ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`
+  const kv = await backend()
+  await kv.set(`${SETTING_PREFIX}${key}`, value)
 }

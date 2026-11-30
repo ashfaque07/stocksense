@@ -17,3 +17,6 @@ export const runTradeCycle = (adminKey) => call('/api/trade-run', adminKey, { me
 
 export const saveUpstoxToken = (adminKey, token) =>
   call('/api/trade-token', adminKey, { method: 'POST', body: JSON.stringify({ token }) })
+
+export const saveStrategyMode = (adminKey, strategy, mode) =>
+  call('/api/trade-mode', adminKey, { method: 'POST', body: JSON.stringify({ strategy, mode }) })

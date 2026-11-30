@@ -16,7 +16,7 @@ import { schedule } from '@netlify/functions'
 import { connectLambda } from '@netlify/blobs'
 import { refreshTrending, loadHolidays } from '../../server/services/trendingService.js'
 
-export const handler = schedule('* 3-10 * * *', async (event) => {
+export const handler = schedule('*/15 3-10 * * 1-5', async (event) => {
   // Legacy (v1) functions don't auto-configure Netlify Blobs; wire it in so the
   // snapshot persists durably instead of falling back to ephemeral /tmp.
   connectLambda(event)
@@ -26,16 +26,22 @@ export const handler = schedule('* 3-10 * * *', async (event) => {
   // the snapshot, so it is safe to call on every run.
   await loadHolidays()
 
-  const results = []
-  for (const type of ['gainers', 'losers']) {
-    try {
-      const snap = await refreshTrending(type)
-      results.push({ type, count: snap.count, dayStartedAt: snap.dayStartedAt, updatedAt: snap.updatedAt })
-    } catch (err) {
-      console.error(`Trending refresh failed for ${type}:`, err)
-      results.push({ type, error: err.message })
-    }
-  }
+  // Gainers and losers are independent (separate blob keys, separate AI picks),
+  // so refresh them concurrently. Netlify bills function wall-clock time and the
+  // AI flagging step dominates a run, so this roughly halves each run's duration.
+  const startedAt = Date.now()
+  const results = await Promise.all(
+    ['gainers', 'losers'].map(async (type) => {
+      try {
+        const snap = await refreshTrending(type)
+        return { type, count: snap.count, dayStartedAt: snap.dayStartedAt, updatedAt: snap.updatedAt }
+      } catch (err) {
+        console.error(`Trending refresh failed for ${type}:`, err)
+        return { type, error: err.message }
+      }
+    })
+  )
+  console.log(`[trending] scheduled refresh finished in ${Date.now() - startedAt}ms`)
 
   return { statusCode: 200, body: JSON.stringify(results) }
 })

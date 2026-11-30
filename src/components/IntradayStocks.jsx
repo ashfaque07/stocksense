@@ -94,7 +94,7 @@ export default function IntradayStocks() {
           />
         </label>
         <label>
-          <input type="checkbox" checked={onlyWatch} onChange={(e) => setOnlyWatch(e.target.checked)} /> Watch-list only
+          <input id="watch-only" type="checkbox" checked={onlyWatch} onChange={(e) => setOnlyWatch(e.target.checked)} /> Watch-list only
         </label>
         <button className="intraday-btn" onClick={reload} disabled={loading || refreshing}>
           {refreshing ? 'Refreshing…' : 'Refresh'}
@@ -113,11 +113,21 @@ export default function IntradayStocks() {
             const stale = newest - new Date(p.time) > 20 * 60000
             return (
               <div key={r.s.date + r.s.symbol} className={`intraday-pick ${r.stage}`}>
-                <b>{r.s.symbol}</b> <span className={`stg ${r.stage}`}>{r.stage}</span> score {r.score}
-                {' · '}{p.percentChange.toFixed(2)}% · LTP {p.ltp} · vs VWAP{' '}
-                <span className={g >= 0 ? 'pos' : 'neg'}>{g.toFixed(2)}%</span> · {istTime(new Date(p.time))} IST
-                {r.n < 3 && <span className="neg"> · few snapshots ({r.n})</span>}
-                {stale && <span className="neg"> · stale data</span>}
+                <div className="intraday-pick-head">
+                  <b>{r.s.symbol}</b>
+                  <span className={`stg ${r.stage}`}>{r.stage}</span>
+                  <span className="intraday-pick-score">Score {r.score}</span>
+                </div>
+                <div className="intraday-pick-metrics">
+                  <span>{p.percentChange.toFixed(2)}%</span>
+                  <span>LTP {p.ltp}</span>
+                  <span>
+                    vs VWAP <span className={g >= 0 ? 'pos' : 'neg'}>{g.toFixed(2)}%</span>
+                  </span>
+                  <span>{istTime(new Date(p.time))} IST</span>
+                  {r.n < 3 && <span className="neg">Few snapshots ({r.n})</span>}
+                  {stale && <span className="neg">Stale data</span>}
+                </div>
                 <div className="intraday-sub">{r.tags.filter((t) => t[0] > 0).map((t) => t[1]).join(', ')}</div>
               </div>
             )
