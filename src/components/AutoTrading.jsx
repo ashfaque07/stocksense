@@ -166,10 +166,6 @@ export default function AutoTrading() {
   return (
     <section className="at">
       <header className="at-head">
-        <div className="at-title">
-          <h2>Auto Trading</h2>
-          <p>AI-powered intraday trading, with you in control.</p>
-        </div>
         <div className="at-chips">
           <span className={`at-chip ${data?.mode === 'live' ? 'live' : ''}`}>{modeLabel} mode</span>
           <span className={`at-chip ${data?.enabled ? 'on' : ''}`}>
@@ -178,10 +174,10 @@ export default function AutoTrading() {
         </div>
         <div className="at-actions">
           <button className="at-btn" onClick={load} disabled={busy || !adminKey}>
-            Refresh
+            Reload trades
           </button>
           <button className="at-btn at-btn-primary" onClick={run} disabled={busy || !adminKey}>
-            Run cycle now
+            Scan & trade now
           </button>
         </div>
       </header>

@@ -298,9 +298,11 @@
 .toast-error { border-left-color: var(--color-danger); }
 .toast-close { border: 0; background: none; color: var(--text-muted); font-size: 20px; line-height: 1; cursor: pointer; padding: 0 2px; }
 .toast-close:hover { color: var(--text-primary); }
-@media (max-width: 767px) {
-  .toast-region { bottom: calc(var(--bottom-nav-height) + var(--space-3)); }
-}
+
 .history-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-3); margin: var(--space-3) 0 var(--space-2); }
 .history-head .trending-details-head { margin: 0; }
 .history-count { color: var(--text-muted); font-weight: var(--fw-regular); text-transform: none; letter-spacing: 0; }
+@media (max-width: 767px) {
+  .toast-region { bottom: calc(var(--bottom-nav-height) + var(--space-3)); }
+  .history-head { flex-direction: column; align-items: stretch; flex-wrap: nowrap; }
+}
