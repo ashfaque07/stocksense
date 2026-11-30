@@ -34,7 +34,7 @@ const HEADINGS = {
   trending: {
     title: 'Trending Stocks',
     logo: ICONS.trending,
-    subtitle: 'Live NSE top gainers & losers, auto refreshed through the trading day.'
+    subtitle: 'Live NSE gainers & losers.'
   },
   results: {
     title: 'Upcoming Results',

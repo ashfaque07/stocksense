@@ -10,7 +10,8 @@ import { AUTO_TRADE } from '../../server/config/index.js'
 import { runCycle } from '../../server/services/tradeService.js'
 import { ensureFreshToken } from '../../server/services/upstoxAuthService.js'
 
-export const handler = schedule('* 3-9 * * 1-5', async (event) => {
+// 04:00-09:59 UTC = 09:30-15:29 IST (entry start through square-off).
+export const handler = schedule('* 4-9 * * 1-5', async (event) => {
   connectLambda(event)
 
   if (!AUTO_TRADE.enabled) {

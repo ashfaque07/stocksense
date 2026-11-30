@@ -28,6 +28,8 @@ const SCORE_THRESHOLD = 60
 
 const round2 = (n) => Math.round(n * 100) / 100
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+// Broker order tag: short and alphanumeric (trade ids are storage keys).
+const orderTag = (id) => `ss${String(id).replace(/[^A-Za-z0-9]/g, '').slice(-30)}`
 
 // After a live BUY, confirm Upstox actually filled it. Returns { filledQty, avgPrice,
 // message, unconfirmed }. An order still pending after a few polls is cancelled so we
@@ -129,7 +131,7 @@ async function enter(signal, tradeDate) {
     if (mode === 'live') {
       const token = await getAccessToken()
       if (!token) throw new Error('No Upstox access token set.')
-      orderId = await placeMarketOrder(token, { instrumentKey, qty, side: 'BUY', tag: `ss-${id}` })
+      orderId = await placeMarketOrder(token, { instrumentKey, qty, side: 'BUY', tag: orderTag(id) })
       const fill = await confirmEntryFill(token, orderId, qty)
       if (!fill.filledQty) {
         throw new Error(`Entry not filled (${fill.status || 'unknown'}): ${fill.message || 'no reason given'}`)
@@ -158,7 +160,7 @@ async function exit(trade, ltp, reason) {
         instrumentKey: trade.instrument_key,
         qty: trade.qty,
         side: 'SELL',
-        tag: `ss-${trade.id}`
+        tag: orderTag(trade.id)
       })
     }
   } catch (err) {
@@ -178,6 +180,11 @@ export async function runCycle() {
   if (!isMarketOpen()) return { skipped: 'market closed', results: [] }
 
   const mins = istMinutes()
+  // No positions can exist before entries start, and all are squared off at
+  // squareOffMin (a grace window retries failed exits). Skip the database outside.
+  if (mins < AUTO_TRADE.entryStartMin || mins > AUTO_TRADE.squareOffMin + 10) {
+    return { skipped: 'outside trading window', results: [] }
+  }
   const tradeDate = istHolidayKey()
   const results = []
 
