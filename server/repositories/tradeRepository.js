@@ -30,11 +30,18 @@ const tradeKey = (tradeDate, symbol, strategy) =>
     : `${TRADE_PREFIX}${tradeDate}:${symbol}`
 
 // Fresh store per call: a cached store holds a request-scoped token that expires
-// on warm Lambdas. Strong consistency so reads see writes from previous runs.
+// on warm Lambdas. Strong consistency so reads see writes from previous runs;
+// legacy (v1) functions may lack the 'uncachedEdgeURL' it needs, so reads fall
+// back to the default (eventual) consistency when Blobs reports that.
 async function blobStore() {
   const { getStore } = await import('@netlify/blobs')
-  return getStore({ name: BLOB_STORE, consistency: 'strong' })
+  return {
+    strong: getStore({ name: BLOB_STORE, consistency: 'strong' }),
+    eventual: getStore({ name: BLOB_STORE })
+  }
 }
+
+const needsFallback = (err) => /uncachedEdgeURL/i.test(err?.message || '')
 
 async function readLocal() {
   try {
@@ -52,12 +59,20 @@ async function writeLocal(map) {
 // Minimal key/value backend: get, set, setIfNew (returns boolean), list(prefix) -> keys.
 async function backend() {
   if (IS_SERVERLESS) {
-    const store = await blobStore()
+    const { strong, eventual } = await blobStore()
+    const read = async (fn) => {
+      try {
+        return await fn(strong)
+      } catch (err) {
+        if (!needsFallback(err)) throw err
+        return fn(eventual)
+      }
+    }
     return {
-      get: async (key) => (await store.get(key, { type: 'json' })) ?? null,
-      set: (key, value) => store.setJSON(key, value),
-      setIfNew: async (key, value) => (await store.setJSON(key, value, { onlyIfNew: true })).modified,
-      list: async (prefix) => (await store.list({ prefix })).blobs.map((b) => b.key)
+      get: async (key) => (await read((s) => s.get(key, { type: 'json' }))) ?? null,
+      set: (key, value) => eventual.setJSON(key, value),
+      setIfNew: async (key, value) => (await eventual.setJSON(key, value, { onlyIfNew: true })).modified,
+      list: async (prefix) => (await read((s) => s.list({ prefix }))).blobs.map((b) => b.key)
     }
   }
   return {
