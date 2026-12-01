@@ -19,6 +19,7 @@ export const ICONS = {
   settings: '⚙️',
   access: '🔒',
   strategies: '🗂️',
+  limits: '⚙️',
   info: 'ℹ️',
   warning: '⚠️',
   light: '🌞',

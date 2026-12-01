@@ -316,7 +316,7 @@ export default function AutoTrading() {
                 <p className="at-strat-pending">Rules pending. Does not trade yet.</p>
               ) : (
                 <p className="at-strat-rule">
-                  SL {s.stopLossPercent}% · Target {s.targetPercent}% · {(data?.strategyModes?.[s.id] || 'paper').replace(/^./, (c) => c.toUpperCase())}
+                  SL {cfg?.stopLossPercent ?? s.stopLossPercent}% · Target {cfg?.targetPercent ?? s.targetPercent}% · {(data?.strategyModes?.[s.id] || 'paper').replace(/^./, (c) => c.toUpperCase())}
                 </p>
               )}
             </article>

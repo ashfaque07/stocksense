@@ -220,6 +220,11 @@ function route(url, init) {
     case '/api/trade-run': return json({ mode: 'paper', results: [{ symbol: 'KITEX', action: 'hold' }] })
     case '/api/trade-token': return json({ ok: true })
     case '/api/trade-mode': return json({ strategyModes: { strategy1: 'paper', strategy2: 'paper', strategy3: 'paper' } })
+    case '/api/trade-config': {
+      let body = {}
+      try { body = JSON.parse(init?.body || '{}') } catch { /* ignore */ }
+      return json({ config: { capitalPerTrade: 1000, maxPositions: 6, stopLossPercent: 5, targetPercent: 3, ...body } })
+    }
     case '/api/analyze': return streamText(AI.ipo, signal)
     case '/api/analyze-stock': return streamText(AI.stock, signal)
     case '/api/forecast-stock': return streamText(AI.forecast, signal)

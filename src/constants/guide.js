@@ -53,7 +53,7 @@ export const STATEMENTS = [
 
 export const VIEWS = [
   { name: 'Stored report (Today off)', meaning: 'Top 3 gainers recorded at the 3:30 PM close, one batch per trading day. Earlier days stay listed, newest first.' },
-  { name: 'Today (switch on)', meaning: 'Every stock in the latest stored gainers snapshot, sorted by % change. It updates about every 15 minutes while the market is open. Outside market hours it shows the last trading day. Stocks that dropped out of the live list stay with their last-known values. The switch setting is remembered in the browser.' }
+  { name: 'Today (switch on)', meaning: 'Every stock in the latest stored gainers snapshot, sorted by % change. It updates about every 5 minutes while the market is open. Outside market hours it shows the last trading day. Stocks that dropped out of the live list stay with their last-known values. The switch setting is remembered in the browser.' }
 ]
 
 // `column` is where the field appears in the Report table.

@@ -27,17 +27,31 @@ async function relay(endpoint, method, accessToken, payload) {
 
 // Place an intraday (MIS) market order. Returns the Upstox order id.
 export async function placeMarketOrder(accessToken, { instrumentKey, qty, side, tag }) {
+  return placeOrder(accessToken, { instrumentKey, qty, side, tag, orderType: 'MARKET' })
+}
+
+// Resting SELL stop-loss (SL-M): becomes a market order when the price falls to triggerPrice.
+export async function placeStopLossOrder(accessToken, { instrumentKey, qty, triggerPrice, tag }) {
+  return placeOrder(accessToken, { instrumentKey, qty, side: 'SELL', tag, orderType: 'SL-M', triggerPrice })
+}
+
+// Resting SELL limit at the target price.
+export async function placeLimitSellOrder(accessToken, { instrumentKey, qty, price, tag }) {
+  return placeOrder(accessToken, { instrumentKey, qty, side: 'SELL', tag, orderType: 'LIMIT', price })
+}
+
+async function placeOrder(accessToken, { instrumentKey, qty, side, tag, orderType, price = 0, triggerPrice = 0 }) {
   const data = await relay('/v3/order/place', 'POST', accessToken, {
     quantity: qty,
     product: 'I',
     validity: 'DAY',
-    price: 0,
+    price,
     tag: tag || 'stocksense',
     instrument_token: instrumentKey,
-    order_type: 'MARKET',
+    order_type: orderType,
     transaction_type: side,
     disclosed_quantity: 0,
-    trigger_price: 0,
+    trigger_price: triggerPrice,
     is_amo: false
   })
   const id = data?.data?.order_ids?.[0] || data?.data?.order_id

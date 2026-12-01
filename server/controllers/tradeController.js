@@ -6,7 +6,7 @@
 
 import { timingSafeEqual } from 'node:crypto'
 import { AUTO_TRADE } from '../config/index.js'
-import { getTradeStatus, runCycle, saveAccessToken, setStrategyMode } from '../services/tradeService.js'
+import { getTradeStatus, runCycle, saveAccessToken, setStrategyMode, setTradeConfig } from '../services/tradeService.js'
 
 function authorized(provided) {
   const expected = Buffer.from(AUTO_TRADE.adminKey)
@@ -14,7 +14,7 @@ function authorized(provided) {
   return expected.length > 0 && expected.length === given.length && timingSafeEqual(expected, given)
 }
 
-// kind: 'status' | 'run' | 'token' | 'mode'
+// kind: 'status' | 'run' | 'token' | 'mode' | 'config'
 export async function handleTradeRequest(kind, { method, adminKey, body }) {
   if (!AUTO_TRADE.adminKey) {
     return { status: 503, body: { error: 'Set TRADE_ADMIN_KEY to use trading endpoints.' } }
@@ -31,6 +31,9 @@ export async function handleTradeRequest(kind, { method, adminKey, body }) {
     if (kind === 'mode') {
       const strategyModes = await setStrategyMode(String(body?.strategy || ''), String(body?.mode || ''))
       return { status: 200, body: { strategyModes } }
+    }
+    if (kind === 'config') {
+      return { status: 200, body: { config: await setTradeConfig(body) } }
     }
 
     const token = String(body?.token || '').trim()

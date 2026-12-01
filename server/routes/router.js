@@ -40,6 +40,11 @@ export async function router(req, res) {
     return
   }
 
+  if (req.url.startsWith('/api/trade-config')) {
+    await handleTradeNode('config', req, res)
+    return
+  }
+
   if (req.url.startsWith('/api/trades')) {
     await handleTradeNode('status', req, res)
     return
