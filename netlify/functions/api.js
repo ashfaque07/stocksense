@@ -48,9 +48,11 @@ export const handler = async (event) => {
         ? 'token'
         : path.includes('/trade-mode')
           ? 'mode'
-          : path.includes('/trades')
-            ? 'status'
-            : null
+          : path.includes('/trade-config')
+            ? 'config'
+            : path.includes('/trades')
+              ? 'status'
+              : null
     if (tradeKind) {
       let tradeBody = {}
       try {

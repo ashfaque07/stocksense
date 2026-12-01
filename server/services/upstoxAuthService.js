@@ -75,6 +75,7 @@ export async function ensureFreshToken() {
     await setSetting(ATTEMPT_KEY, String(Date.now()))
     const out = await refreshUpstoxToken()
     await setSetting(DAY_KEY, today)
+    console.log(`[upstox-auth] token refreshed for ${today}`)
     return out
   } catch (err) {
     console.error('[upstox-auth] token refresh failed:', err?.message)

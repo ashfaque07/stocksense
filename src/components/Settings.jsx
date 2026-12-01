@@ -1,7 +1,7 @@
-// Settings: admin key, Upstox access token, and the Off / Paper / Live choice for each strategy.
+// Settings: admin key, Upstox access token, trade limits, and the Off / Paper / Live choice for each strategy.
 
 import { useCallback, useEffect, useState } from 'react'
-import { fetchTrades, saveUpstoxToken, saveStrategyMode } from '../services/tradeApi.js'
+import { fetchTrades, saveUpstoxToken, saveStrategyMode, saveTradeConfig } from '../services/tradeApi.js'
 import { isMockEnabled } from '../mocks/flag.js'
 import { STRATEGIES } from '../strategies/index.js'
 import { ICONS } from '../constants/ui.js'
@@ -9,6 +9,15 @@ import SegmentedControl from './common/SegmentedControl.jsx'
 import Toast from './common/Toast.jsx'
 
 const KEY_STORAGE = 'tradeAdminKey'
+
+// Same ranges the server enforces, so mistakes are caught before saving.
+const LIMIT_FIELDS = [
+  { key: 'capitalPerTrade', label: 'Trade price (₹)', hint: 'Spent on each trade', min: 100, max: 100000, step: 100 },
+  { key: 'maxPositions', label: 'Trades per day', hint: 'Per strategy', min: 1, max: 20, step: 1, integer: true },
+  { key: 'stopLossPercent', label: 'Stop loss (%)', hint: 'Below the entry price', min: 0.5, max: 20, step: 0.5 },
+  { key: 'targetPercent', label: 'Target (%)', hint: 'Above the entry price', min: 0.5, max: 50, step: 0.5 }
+]
+const toDraft = (cfg) => Object.fromEntries(LIMIT_FIELDS.map((f) => [f.key, cfg?.[f.key] == null ? '' : String(cfg[f.key])]))
 
 export default function Settings() {
   const [adminKey, setAdminKey] = useState(() => sessionStorage.getItem(KEY_STORAGE) || '')
@@ -18,6 +27,7 @@ export default function Settings() {
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState(null)
   const [loadError, setLoadError] = useState('')
+  const [limits, setLimits] = useState(() => toDraft(null))
 
   const notify = (text, tone = 'success') => setNotice({ id: Date.now(), text, tone })
   const closeNotice = useCallback(() => setNotice(null), [])
@@ -39,6 +49,31 @@ export default function Settings() {
     sessionStorage.setItem(KEY_STORAGE, adminKey)
     load()
   }, [adminKey, load])
+
+  // Fill the limit boxes from the server's values whenever they load or change.
+  useEffect(() => {
+    if (status?.config) setLimits(toDraft(status.config))
+  }, [status?.config])
+
+  const limitProblem = (() => {
+    for (const f of LIMIT_FIELDS) {
+      const raw = limits[f.key]
+      const v = Number(raw)
+      if (raw === '' || !Number.isFinite(v)) return `${f.label} is required.`
+      if (v < f.min || v > f.max) return `${f.label} must be between ${f.min} and ${f.max}.`
+      if (f.integer && !Number.isInteger(v)) return `${f.label} must be a whole number.`
+    }
+    return ''
+  })()
+  const limitsChanged = !!status?.config && LIMIT_FIELDS.some((f) => Number(limits[f.key]) !== Number(status.config[f.key]))
+
+  const saveLimits = async () => {
+    if (limitProblem) return notify(limitProblem, 'error')
+    if (liveEnabled && !window.confirm('Change the trade limits? They apply to new entries, including live orders.')) return
+    const payload = Object.fromEntries(LIMIT_FIELDS.map((f) => [f.key, Number(limits[f.key])]))
+    const out = await act(() => saveTradeConfig(adminKey, payload), 'Trade limits saved. They apply to new entries.')
+    if (out?.config) setStatus((s) => ({ ...s, config: { ...s?.config, ...out.config } }))
+  }
 
   const act = async (fn, okText) => {
     setBusy(true)
@@ -163,6 +198,7 @@ export default function Settings() {
         </div>
       </div>
 
+      <div className="set-col">
       <div className="at-card">
         <h3 className="set-card-title">
           <span aria-hidden="true">{ICONS.strategies}</span> Strategies
@@ -200,6 +236,50 @@ export default function Settings() {
             {!liveEnabled && ' Live is unavailable until AUTO_TRADE_MODE=live is set on the server.'}
           </span>
         </p>
+      </div>
+      <div className="at-card">
+        <h3 className="set-card-title">
+          <span aria-hidden="true">{ICONS.limits}</span> Trade limits
+        </h3>
+        <p className="set-sub">For new trades only. Open trades keep their entry stop loss and target.</p>
+        <div className="set-fields">
+          {LIMIT_FIELDS.map((f) => (
+            <div key={f.key} className="set-field">
+              <label htmlFor={`limit-${f.key}`}>{f.label}</label>
+              <input
+                id={`limit-${f.key}`}
+                className="at-input"
+                type="number"
+                inputMode="decimal"
+                min={f.min}
+                max={f.max}
+                step={f.step}
+                value={limits[f.key]}
+                disabled={!unlocked || busy}
+                onChange={(e) => setLimits((l) => ({ ...l, [f.key]: e.target.value }))}
+                onKeyDown={(e) => e.key === 'Enter' && limitsChanged && !limitProblem && saveLimits()}
+              />
+              <small>{f.hint}</small>
+            </div>
+          ))}
+        </div>
+        {unlocked && limitsChanged && limitProblem && <p className="error">{limitProblem}</p>}
+        <div className="set-actions">
+          <button className="at-btn" onClick={() => setLimits(toDraft(status?.config))} disabled={busy || !limitsChanged}>
+            Reset
+          </button>
+          <button className="at-btn at-btn-primary" onClick={saveLimits} disabled={busy || !unlocked || !limitsChanged || !!limitProblem}>
+            Save limits
+          </button>
+        </div>
+        <p className="set-note">
+          <span aria-hidden="true">{ICONS.info}</span>
+          <span>
+            Daily configured spend = trade price × trades per day × strategies.
+            {!unlocked && ' Verify the admin key to change these.'}
+          </span>
+        </p>
+      </div>
       </div>
       </div>
 

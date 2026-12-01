@@ -111,6 +111,16 @@ const { writeSnapshot } = await import('../repositories/trendingRepository.js')
 const { listTrades } = await import('../repositories/tradeRepository.js')
 const { isTradingDay, loadHolidays } = await import('../services/trendingService.js')
 const { AUTO_TRADE } = await import('../config/index.js')
+const { getTradeConfig, setTradeConfig } = await import('../services/tradeService.js')
+// Optional overrides, stored through the same path as the Settings screen:
+//   --capital=2000 --trades=2 --sl=2 --target=4
+const overrides = {}
+if (args.capital) overrides.capitalPerTrade = Number(args.capital)
+if (args.trades) overrides.maxPositions = Number(args.trades)
+if (args.sl) overrides.stopLossPercent = Number(args.sl)
+if (args.target) overrides.targetPercent = Number(args.target)
+if (Object.keys(overrides).length) await setTradeConfig(overrides)
+const CFG = await getTradeConfig()
 const { STRATEGIES } = await import('../../src/strategies/index.js')
 const { MIN_SCORE: S2_MIN } = await import('../../src/strategies/strategy_2.js')
 const { MIN_SCORE: S3_MIN } = await import('../../src/strategies/strategy_3.js')
@@ -355,7 +365,7 @@ simNow = simAt(day, 0)
 if (!isTradingDay(new RealDate(simNow))) advance()
 
 console.log(`Simulating ${DAYS} trading day(s) from ${day}. Trending refresh every ${REFRESH} min, seed ${SEED}.`)
-console.log(`Config: capital Rs ${AUTO_TRADE.capitalPerTrade}/trade, max ${AUTO_TRADE.maxPositions} trades/day per strategy, SL ${AUTO_TRADE.stopLossPercent}%, target ${AUTO_TRADE.targetPercent}%, mode ${AUTO_TRADE.live ? 'LIVE (blocked)' : 'paper'}.`)
+console.log(`Config: capital Rs ${CFG.capitalPerTrade}/trade, max ${CFG.maxPositions} trades/day per strategy, SL ${CFG.stopLossPercent}%, target ${CFG.targetPercent}%, mode ${AUTO_TRADE.live ? 'LIVE (blocked)' : 'paper'}.`)
 
 const days = []
 for (let i = 0; i < DAYS; i++) {
@@ -387,15 +397,47 @@ for (const id of ids) {
       `${closed.length ? (pnl / closed.length).toFixed(2) : '-'}`
   )
 }
-if (DAYS === 1) {
-  console.log('\nTrades:')
-  for (const t of real) {
-    console.log(
-      `  ${stratOf(t).replace('strategy', 'S')} ${t.symbol.padEnd(10)} in ${hhmm(RealDate.parse(t.entry_time))} @${t.entry_price}  ` +
-        `out ${t.exit_time ? hhmm(RealDate.parse(t.exit_time)) : '--'} @${t.exit_price ?? '-'}  ${(t.exit_reason || t.status).padEnd(9)} ` +
-        `pnl ${t.pnl == null ? '-' : (t.pnl >= 0 ? '+' : '') + t.pnl}  score ${t.signal?.score ?? '-'}${t.signal?.stage ? ' ' + t.signal.stage : ''}`
-    )
-  }
+const money = (n) => (n == null || Number.isNaN(Number(n)) ? '-' : Number(n).toFixed(2))
+const signed = (n) => (n == null ? '-' : (n >= 0 ? '+' : '') + Number(n).toFixed(2))
+const cost = (t) => Number(t.qty) * Number(t.entry_price)
+if (DAYS <= 10) {
+  console.log('\n=== Trades (entry and exit details) ===')
+  const cols = [
+    ...(DAYS > 1 ? [['Date', (t) => t.trade_date]] : []),
+    ['Strategy', (t) => stratOf(t).replace('strategy', 'S')],
+    ['Stock', (t) => t.symbol],
+    ['Qty', (t) => t.qty],
+    ['In', (t) => hhmm(RealDate.parse(t.entry_time))],
+    ['Entry', (t) => money(t.entry_price)],
+    ['Cost', (t) => money(cost(t))],
+    ['Stop-loss', (t) => money(t.sl_price)],
+    ['Target', (t) => money(t.target_price)],
+    ['Out', (t) => (t.exit_time ? hhmm(RealDate.parse(t.exit_time)) : '--')],
+    ['Exit', (t) => money(t.exit_price)],
+    ['Reason', (t) => t.exit_reason || t.status],
+    ['P&L', (t) => signed(t.pnl)],
+    ['Signal', (t) => `${t.signal?.stage ? t.signal.stage + ' ' : ''}${t.signal?.score ?? ''}`.trim() || '-']
+  ]
+  const rows = real.map((t) => cols.map(([, f]) => String(f(t))))
+  const widths = cols.map(([h], i) => Math.max(h.length, ...rows.map((r) => r[i].length)))
+  const line = (cells) => '  ' + cells.map((c, i) => c.padEnd(widths[i])).join('  ')
+  console.log(line(cols.map(([h]) => h)))
+  console.log('  ' + widths.map((w) => '-'.repeat(w)).join('  '))
+  for (const r of rows) console.log(line(r))
+}
+
+console.log('\n=== Capital deployed ===')
+const cap1 = CFG.capitalPerTrade
+const perStrategyCap = cap1 * CFG.maxPositions
+const systemCap = perStrategyCap * ids.length
+for (const d of days) {
+  const dayTrades = real.filter((t) => t.trade_date === d.day)
+  const parts = ids.map((id) => {
+    const mine = dayTrades.filter((t) => stratOf(t) === id)
+    return `${id.replace('strategy', 'S')} ${mine.length} trades Rs ${money(mine.reduce((s, t) => s + cost(t), 0))}`
+  })
+  const total = dayTrades.reduce((s, t) => s + cost(t), 0)
+  console.log(`${d.day}  ${parts.join(' | ')}  =>  total ${dayTrades.length} trades Rs ${money(total)} (limit Rs ${systemCap}, Rs ${cap1}/trade)`)
 }
 
 const sumSkips = {}
@@ -410,7 +452,7 @@ const failures = []
 const check = (cond, msg) => {
   if (!cond) failures.push(msg)
 }
-const cap = AUTO_TRADE.capitalPerTrade
+const cap = CFG.capitalPerTrade
 for (const t of trades) {
   const label = `${t.trade_date} ${stratOf(t)} ${t.symbol}`
   check(t.mode === 'paper', `${label}: mode is ${t.mode}, expected paper`)
@@ -418,6 +460,10 @@ for (const t of trades) {
   check(ids.includes(stratOf(t)), `${label}: unknown strategy`)
   check(t.symbol !== 'RESTRICTED' && t.symbol !== 'PRICEY', `${label}: traded a stock no strategy may buy`)
   check(t.qty * t.entry_price <= cap + t.entry_price, `${label}: position ${t.qty}x${t.entry_price} exceeds capital ${cap}`)
+  const slWant = Math.round(t.entry_price * (1 - CFG.stopLossPercent / 100) * 100) / 100
+  const tgtMax = Math.round(t.entry_price * (1 + CFG.targetPercent / 100) * 100) / 100
+  check(Math.abs(t.sl_price - slWant) < 0.011, `${label}: stop-loss ${t.sl_price} is not ${CFG.stopLossPercent}% below entry (${slWant})`)
+  check(t.target_price > t.entry_price && t.target_price <= tgtMax + 0.011, `${label}: target ${t.target_price} is outside entry..${tgtMax} (${CFG.targetPercent}%)`)
   const entryMin = (RealDate.parse(t.entry_time) % 86400000) / 60000 + 330 // minutes since IST midnight
   check(entryMin >= AUTO_TRADE.entryStartMin && entryMin < AUTO_TRADE.squareOffMin, `${label}: entered outside the entry window`)
   if (t.status === 'CLOSED') {
@@ -436,9 +482,11 @@ for (const t of trades) {
 }
 // Per-strategy daily limit, and independence (one strategy's trades never use another's slots).
 for (const d of days) {
+  const dayCost = real.filter((t) => t.trade_date === d.day).reduce((s, t) => s + cost(t), 0)
+  check(dayCost <= systemCap, `${d.day}: total capital Rs ${money(dayCost)} exceeds system limit Rs ${systemCap}`)
   for (const id of ids) {
     const n = real.filter((t) => t.trade_date === d.day && stratOf(t) === id).length
-    check(n <= AUTO_TRADE.maxPositions, `${d.day} ${id}: ${n} trades exceeds the limit ${AUTO_TRADE.maxPositions}`)
+    check(n <= CFG.maxPositions, `${d.day} ${id}: ${n} trades exceeds the limit ${CFG.maxPositions}`)
   }
   for (const e of d.events) {
     if (e.res?.action !== 'entered') continue

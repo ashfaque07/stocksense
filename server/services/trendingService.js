@@ -7,7 +7,7 @@
 //
 // A daily snapshot is persisted so every stock keeps a `createdAt` (set when
 // the trading day starts, i.e. the first refresh at/after 09:00 IST) and a
-// `modifiedAt` (updated on every 15-minute refresh).
+// `modifiedAt` (updated on every 5-minute refresh).
 
 import {
   IST_OFFSET_MIN,

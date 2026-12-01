@@ -71,7 +71,13 @@ async function backend() {
     return {
       get: async (key) => (await read((s) => s.get(key, { type: 'json' }))) ?? null,
       set: (key, value) => eventual.setJSON(key, value),
-      setIfNew: async (key, value) => (await eventual.setJSON(key, value, { onlyIfNew: true })).modified,
+      // @netlify/blobs 8.x ignores onlyIfNew and returns undefined (it would overwrite
+      // an existing trade), so check first and only trust `modified` when it exists.
+      setIfNew: async (key, value) => {
+        if ((await read((s) => s.get(key, { type: 'json' }))) != null) return false
+        const res = await eventual.setJSON(key, value, { onlyIfNew: true })
+        return res && typeof res === 'object' ? res.modified !== false : true
+      },
       list: async (prefix) => (await read((s) => s.list({ prefix }))).blobs.map((b) => b.key)
     }
   }
@@ -136,7 +142,7 @@ export async function reserveTrade(t) {
   return created ? id : null
 }
 
-export async function markEntry(id, { status, entryOrderId, entryPrice, qty, error }) {
+export async function markEntry(id, { status, entryOrderId, entryPrice, qty, error, slOrderId, targetOrderId }) {
   const kv = await backend()
   const trade = await kv.get(id)
   if (!trade) throw new Error(`Trade not found: ${id}`)
@@ -146,8 +152,19 @@ export async function markEntry(id, { status, entryOrderId, entryPrice, qty, err
     entry_order_id: entryOrderId ?? null,
     entry_price: entryPrice ?? trade.entry_price,
     qty: qty ?? trade.qty,
+    sl_order_id: slOrderId ?? trade.sl_order_id ?? null,
+    target_order_id: targetOrderId ?? trade.target_order_id ?? null,
     error: error ?? null
   })
+}
+
+// Broker-side stop-loss / target order ids (null clears one).
+export async function setProtectiveOrders(id, { slOrderId, targetOrderId }) {
+  await updateTrade(id, { sl_order_id: slOrderId ?? null, target_order_id: targetOrderId ?? null })
+}
+
+export async function setExitOrder(id, exitOrderId) {
+  await updateTrade(id, { exit_order_id: exitOrderId ?? null })
 }
 
 export async function markExit(id, { exitPrice, exitOrderId, reason, pnl, error }) {
@@ -179,6 +196,15 @@ export async function listOpenTrades() {
   ).flat()
   const trades = await readTrades(kv, keys)
   return trades.filter((t) => t.status === 'OPEN').sort((a, b) => a.seq - b.seq)
+}
+
+// Trades stuck in PENDING (the run died between reserving and confirming entry).
+export async function listPendingTrades() {
+  const kv = await backend()
+  const keys = (
+    await Promise.all(recentDates(OPEN_SCAN_DAYS).map((d) => kv.list(`${TRADE_PREFIX}${d}:`)))
+  ).flat()
+  return (await readTrades(kv, keys)).filter((t) => t.status === 'PENDING')
 }
 
 // Trades that count toward a strategy's daily limit. Untagged trades (made before
