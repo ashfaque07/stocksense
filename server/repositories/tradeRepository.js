@@ -56,6 +56,15 @@ async function writeLocal(map) {
   await writeFile(LOCAL_FILE, JSON.stringify(map, null, 2), 'utf8')
 }
 
+// The local file is read, changed and rewritten whole, so two overlapping runs could overwrite
+// each other (or read a half-written file). Run every local access one at a time.
+let localQueue = Promise.resolve()
+const serial = (fn) => {
+  const run = localQueue.then(fn)
+  localQueue = run.catch(() => {})
+  return run
+}
+
 // Minimal key/value backend: get, set, setIfNew (returns boolean), list(prefix) -> keys.
 async function backend() {
   if (IS_SERVERLESS) {
@@ -82,20 +91,22 @@ async function backend() {
     }
   }
   return {
-    get: async (key) => (await readLocal())[key] ?? null,
-    set: async (key, value) => {
-      const map = await readLocal()
-      map[key] = value
-      await writeLocal(map)
-    },
-    setIfNew: async (key, value) => {
-      const map = await readLocal()
-      if (key in map) return false
-      map[key] = value
-      await writeLocal(map)
-      return true
-    },
-    list: async (prefix) => Object.keys(await readLocal()).filter((k) => k.startsWith(prefix))
+    get: (key) => serial(async () => (await readLocal())[key] ?? null),
+    set: (key, value) =>
+      serial(async () => {
+        const map = await readLocal()
+        map[key] = value
+        await writeLocal(map)
+      }),
+    setIfNew: (key, value) =>
+      serial(async () => {
+        const map = await readLocal()
+        if (key in map) return false
+        map[key] = value
+        await writeLocal(map)
+        return true
+      }),
+    list: (prefix) => serial(async () => Object.keys(await readLocal()).filter((k) => k.startsWith(prefix)))
   }
 }
 
