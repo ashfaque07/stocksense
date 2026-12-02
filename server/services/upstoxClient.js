@@ -59,6 +59,16 @@ async function placeOrder(accessToken, { instrumentKey, qty, side, tag, orderTyp
   return id
 }
 
+// Cash Upstox blocks for 1 share bought intraday (MIS). It is lower than the share price on
+// stocks with leverage and equal to it on stocks without. Read-only; no order is placed.
+export async function getIntradayMarginPerShare(accessToken, instrumentKey) {
+  const data = await relay('/v2/charges/margin', 'POST', accessToken, {
+    instruments: [{ instrument_key: instrumentKey, quantity: 1, transaction_type: 'BUY', product: 'I' }]
+  })
+  const margin = Number(data?.data?.required_margin)
+  return Number.isFinite(margin) && margin > 0 ? margin : null
+}
+
 // Current state of an order: { status, filledQty, avgPrice, message }. `status` is
 // the lower-cased Upstox status (e.g. complete, rejected, cancelled, open).
 export async function getOrderStatus(accessToken, orderId) {

@@ -243,6 +243,9 @@ export const AUTO_TRADE = {
   targetPercent: envNum('AUTO_TRADE_TARGET_PERCENT', 3),
   squareOffMin: 15 * 60 + 15, // 15:15 IST, no new entries, exit everything
   entryStartMin: 9 * 60 + 30, // wait for the opening volatility to settle
+  // Live buys are sized so the margin Upstox blocks equals capitalPerTrade, which buys more shares
+  // on stocks with intraday leverage. This caps the position at capitalPerTrade x maxLeverage.
+  maxLeverage: 5,
   // Intraday screener stages treated as an AI "BUY" verdict.
   buyStages: (process.env.AUTO_TRADE_STAGES || 'IMMINENT,COILING').split(',').map((s) => s.trim().toUpperCase()),
   relayUrl: process.env.VM_RELAY_URL || '',

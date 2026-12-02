@@ -16,7 +16,14 @@ import { AUTO_TRADE, NSE_BASE, NSE_PATHS } from '../config/index.js'
 import { fetchNseJson } from './nseClient.js'
 import { readTrending, loadHolidays, isMarketOpen, istMinutes, istHolidayKey } from './trendingService.js'
 import { STRATEGIES } from '../../src/strategies/index.js'
-import { placeMarketOrder, placeStopLossOrder, placeLimitSellOrder, getOrderStatus, cancelOrder } from './upstoxClient.js'
+import {
+  placeMarketOrder,
+  placeStopLossOrder,
+  placeLimitSellOrder,
+  getOrderStatus,
+  cancelOrder,
+  getIntradayMarginPerShare
+} from './upstoxClient.js'
 import {
   reserveTrade,
   markEntry,
@@ -308,12 +315,29 @@ export async function enter(signal, tradeDate, strategy, selectedMode, cfg) {
   }
   cfg = cfg || (await getTradeConfig())
 
-  const qty = Math.floor(cfg.capitalPerTrade / ltp)
-  if (qty < 1) return { symbol: stock.symbol, action: 'skip', reason: `price ${ltp} above capital` }
+  let qty = Math.floor(cfg.capitalPerTrade / ltp)
 
   // Real orders need server live mode, a live-capable strategy and the Settings choice.
   const mode = AUTO_TRADE.live && strategy.liveCapable && selectedMode === 'live' ? 'live' : 'paper'
   const instrumentKey = `NSE_EQ|${stock.isin}`
+
+  // Live buys only: size by the margin Upstox blocks per share, so a stock with 5x intraday
+  // leverage buys about 5x the shares for the same cash (and a stock priced above the trade
+  // price can still be bought when its margin per share fits). Never fewer than the plain
+  // quantity, never above maxLeverage x capital, and any failure keeps the plain quantity.
+  if (mode === 'live') {
+    try {
+      const token = await getAccessToken()
+      const margin = token ? await getIntradayMarginPerShare(token, instrumentKey) : null
+      if (margin) {
+        const levQty = Math.min(Math.floor(cfg.capitalPerTrade / margin), Math.floor((cfg.capitalPerTrade * AUTO_TRADE.maxLeverage) / ltp))
+        if (levQty > qty) qty = levQty
+      }
+    } catch (err) {
+      console.error(`[trade] margin lookup failed for ${stock.symbol}, using plain quantity:`, err?.message)
+    }
+  }
+  if (qty < 1) return { symbol: stock.symbol, action: 'skip', reason: `price ${ltp} above capital` }
   let id
   try {
     id = await reserveTrade({
@@ -333,6 +357,17 @@ export async function enter(signal, tradeDate, strategy, selectedMode, cfg) {
     return { symbol: stock.symbol, action: 'error', error: err?.message }
   }
   if (!id) return { symbol: stock.symbol, action: 'skip', reason: 'already traded today' }
+
+  // Overlapping runs can pass the pre-loop limit check together; re-check now that this
+  // trade is reserved and release it if the strategy went over its daily limit.
+  try {
+    if ((await countTradesForDate(tradeDate, strategy.id)) > cfg.maxPositions) {
+      await markEntry(id, { status: 'REJECTED', error: 'Daily trade limit reached' })
+      return { symbol: stock.symbol, action: 'skip', reason: 'daily limit reached' }
+    }
+  } catch (err) {
+    console.error(`[trade] limit re-check failed for ${stock.symbol}:`, err?.message)
+  }
 
   try {
     let orderId = null
@@ -434,9 +469,28 @@ export async function exit(trade, ltp, reason) {
   return { symbol: trade.symbol, action: 'exited', reason, price: exitPrice, pnl }
 }
 
+// A cycle that is still running blocks the next one, so slow runs cannot overlap and overshoot
+// the daily limit. The lock expires after LOCK_TTL_MS in case a run died without releasing it.
+// Best effort (read then write, not atomic); the limit re-check in enter() is the backstop.
+const LOCK_KEY = 'run_lock'
+const LOCK_TTL_MS = 3 * 60 * 1000
+
 // One cycle: manage exits for open trades, then (before square-off) enter new
 // ones. Safe to run every minute.
 export async function runCycle() {
+  const lock = await getSetting(LOCK_KEY).catch(() => null)
+  if (lock?.at && Date.now() - lock.at < LOCK_TTL_MS) return { skipped: 'previous run still active', results: [] }
+  const token = Math.random().toString(36).slice(2)
+  await setSetting(LOCK_KEY, { at: Date.now(), token }).catch(() => {})
+  try {
+    return await runCycleLocked()
+  } finally {
+    const held = await getSetting(LOCK_KEY).catch(() => null)
+    if (held?.token === token) await setSetting(LOCK_KEY, { at: 0, token: null }).catch(() => {})
+  }
+}
+
+async function runCycleLocked() {
   await loadHolidays()
   if (!isMarketOpen()) return { skipped: 'market closed', results: [] }
 

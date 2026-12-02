@@ -61,7 +61,7 @@ export default function AutoTrading() {
   const [error, setError] = useState('')
   const [lastCycle, setLastCycle] = useState('')
   const [filter, setFilter] = useState('all')
-  const [date, setDate] = useState('all')
+  const [date, setDate] = useState(todayIst)
   const [strategy, setStrategy] = useState('all')
 
   const load = useCallback(async () => {
@@ -107,7 +107,7 @@ export default function AutoTrading() {
     })
 
   const trades = data?.trades || []
-  const dates = useMemo(() => [...new Set(trades.map((t) => t.trade_date))], [trades])
+  const dates = useMemo(() => [...new Set([todayIst(), ...trades.map((t) => t.trade_date)])], [trades])
   const counts = useMemo(() => {
     const inDate = trades.filter(
       (t) => (date === 'all' || t.trade_date === date) && (strategy === 'all' || strategyOf(t) === strategy)
