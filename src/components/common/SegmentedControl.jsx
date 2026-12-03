@@ -1,5 +1,6 @@
 // Compact segmented control (radio-style button group), e.g. timeframe pickers.
-// options: [{ value, label, disabled? }]. Controlled: pass value + onChange(value).
+// options: [{ value, label, shortLabel?, disabled? }]. shortLabel replaces label on narrow screens.
+// Controlled: pass value + onChange(value).
 
 export default function SegmentedControl({ options, value, onChange, label = 'Options', id }) {
   return (
@@ -13,7 +14,14 @@ export default function SegmentedControl({ options, value, onChange, label = 'Op
           disabled={o.disabled}
           onClick={() => onChange(o.value)}
         >
-          {o.label}
+          {o.shortLabel ? (
+            <>
+              <span className="seg-full">{o.label}</span>
+              <span className="seg-short" aria-hidden="true">{o.shortLabel}</span>
+            </>
+          ) : (
+            o.label
+          )}
         </button>
       ))}
     </div>

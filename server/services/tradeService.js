@@ -176,14 +176,15 @@ async function loadCandidates() {
 }
 
 // Inputs a strategy's pick() may use. Strategies read only what they need.
-const pickContext = (day) => ({ day, buyStages: AUTO_TRADE.buyStages, scanTime: Date.now() })
+const pickContext = (day, targetPercent) => ({ day, buyStages: AUTO_TRADE.buyStages, scanTime: Date.now(), targetPercent })
 
 // Signals for one strategy, best first (a dry run: nothing is bought).
 export async function findSignals(strategyId = 'strategy1') {
   const strategy = ACTIVE_STRATEGIES.find((s) => s.id === strategyId)
   if (!strategy) return []
   const { day, stocks } = await loadCandidates()
-  return strategy.pick(stocks, pickContext(day))
+  const { targetPercent } = await getTradeConfig()
+  return strategy.pick(stocks, pickContext(day, targetPercent))
 }
 
 // Target can never exceed the day's upper circuit (unreachable otherwise).
@@ -552,7 +553,7 @@ async function runCycleLocked() {
 
     if (open.length) {
       const { day, stocks } = await loadCandidates()
-      const ctx = pickContext(day)
+      const ctx = pickContext(day, cfg.targetPercent)
       for (const { strategy, slots: room } of open) {
         let slots = room
         // One strategy failing must not stop the others.

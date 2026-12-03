@@ -4,6 +4,7 @@
 //   node server/scripts/replayTradingDay.js --file=C:\path\30-11-2026.json
 //   node server/scripts/replayTradingDay.js --file=... --date=2026-11-27 --pace=50
 //   node server/scripts/replayTradingDay.js --file=... --summary   (only entries, exits, totals, checks)
+//   node server/scripts/replayTradingDay.js --file=... --only=1,2,3   (leave the other strategies out)
 //
 // Input: the Report JSON export (an array of stock records, each with a `history` of
 // { time, percentChange, ltp, vwap, turnover } snapshots). Options: --date (default: the latest
@@ -138,6 +139,13 @@ const { listTrades } = await import('../repositories/tradeRepository.js')
 const { isTradingDay, loadHolidays } = await import('../services/trendingService.js')
 const { AUTO_TRADE } = await import('../config/index.js')
 const { STRATEGIES } = await import('../../src/strategies/index.js')
+const { setStrategyMode } = await import('../services/tradeService.js')
+// --only=1,2,3 replays just those strategies; the others are switched off for this run
+// (the setting lives in trades.json, which is restored on exit).
+const ONLY = args.only ? new Set(args.only.split(',').map((n) => `strategy${n.trim()}`)) : null
+if (ONLY) {
+  for (const s of STRATEGIES) if (!s.pending) await setStrategyMode(s.id, ONLY.has(s.id) ? 'paper' : 'off')
+}
 const { isTradable } = await import('../../src/strategies/common.js')
 const { analyzeStore, mergeData } = await import('../../src/utils/intradayScreener.js')
 const s2 = await import('../../src/strategies/strategy_2.js')
@@ -197,7 +205,7 @@ function rowFor(s, n, now) {
 }
 
 // ---------- bookkeeping ----------
-const active = STRATEGIES.filter((s) => !s.pending)
+const active = STRATEGIES.filter((s) => !s.pending && (!ONLY || ONLY.has(s.id)))
 const candidate = Object.fromEntries(active.map((s) => [s.id, new Map()]))
 const spans = [] // when each strategy listed a stock as a pick: { id, sym, from, to, score, stage }
 const stageLog = {} // symbol -> [{ t, stage }]
@@ -217,7 +225,7 @@ const noteBest = (key, score, t) => {
 }
 
 function evaluate(rows, now) {
-  const ctx = { day, buyStages: AUTO_TRADE.buyStages, scanTime: now }
+  const ctx = { day, buyStages: AUTO_TRADE.buyStages, scanTime: now, targetPercent: AUTO_TRADE.targetPercent }
   for (const st of active) {
     const picks = st.pick(rows, ctx)
     const cur = new Map(picks.map((p) => [p.stock.symbol, p]))
@@ -237,7 +245,7 @@ function evaluate(rows, now) {
     candidate[st.id] = cur
   }
   for (const row of rows) {
-    if (!isTradable(row)) continue
+    if (!isTradable(row, AUTO_TRADE.targetPercent)) continue
     noteBest(`strategy2|${row.symbol}`, s2.score(row, { scanTime: now }).score, now)
     noteBest(`strategy3|${row.symbol}`, s3.score(row).score, now)
     const r = analyzeStore(mergeData({}, [{ ...row, date: day }]).store, 60, 1e5)[0]
@@ -337,7 +345,7 @@ for (const s of args.summary ? [] : stocks) {
       `${s.aiAt != null ? `, AI-flagged ${hhmm(s.aiAt)}` : ', never AI-flagged'}` +
       `${uc ? `, first at upper circuit ${hhmm(uc.t)}` : ''}`
   )
-  if (!isTradable({ ...row, stale: false })) {
+  if (!isTradable({ ...row, stale: false }, AUTO_TRADE.targetPercent)) {
     console.log('  not tradable by any strategy (needs EQ series and an ISIN)')
     continue
   }

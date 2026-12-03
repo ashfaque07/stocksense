@@ -109,9 +109,9 @@ export function score(stock) {
 // stocks: today's gainers snapshot.
 // Returns [{ stock, stage, score, tags }], best score first. This strategy has
 // no stage, so stage is null.
-export function pick(stocks) {
+export function pick(stocks, { targetPercent } = {}) {
   return stocks
-    .filter(isTradable)
+    .filter((s) => isTradable(s, targetPercent))
     .map((stock) => ({ stock, result: score(stock) }))
     .filter((r) => r.result.score >= MIN_SCORE)
     .sort((a, b) => b.result.score - a.result.score)

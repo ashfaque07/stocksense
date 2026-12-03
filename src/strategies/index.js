@@ -8,10 +8,11 @@
 import { strategy as strategy1 } from './strategy_1.js'
 import { strategy as strategy2 } from './strategy_2.js'
 import { strategy as strategy3 } from './strategy_3.js'
+import { strategy as strategy4 } from './strategy_4.js'
 
 export const DEFAULT_STRATEGY_ID = strategy1.id
 
-export const STRATEGIES = [strategy1, strategy2, strategy3]
+export const STRATEGIES = [strategy1, strategy2, strategy3, strategy4]
 
 export const STRATEGY_BY_ID = Object.fromEntries(STRATEGIES.map((s) => [s.id, s]))
 
@@ -20,6 +21,6 @@ export const strategyOf = (trade) => trade.strategy || DEFAULT_STRATEGY_ID
 
 // Options for a SegmentedControl strategy filter.
 export const STRATEGY_FILTERS = [
-  { value: 'all', label: 'All strategies' },
-  ...STRATEGIES.map((s) => ({ value: s.id, label: s.name }))
+  { value: 'all', label: 'All strategies', shortLabel: 'All' },
+  ...STRATEGIES.map((s) => ({ value: s.id, label: s.name, shortLabel: s.name.replace('Strategy ', 'S') }))
 ]

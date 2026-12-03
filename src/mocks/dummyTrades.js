@@ -15,7 +15,8 @@ const SYMBOLS = [
 const OUTCOMES = {
   strategy1: 'OWWWLWWWWL',
   strategy2: 'WOWLWWLWWW',
-  strategy3: 'OLLWLWLLWL'
+  strategy3: 'OLLWLWLLWL',
+  strategy4: 'WOWWLWLWWL'
 }
 
 const CAPITAL_PER_TRADE = 1000

@@ -213,12 +213,12 @@ export function score(stock, { scanTime = Date.now() } = {}) {
   return { score: total, max: MAX_SCORE, factors }
 }
 
-// stocks: today's gainers snapshot. ctx: { scanTime }.
+// stocks: today's gainers snapshot. ctx: { scanTime, targetPercent }.
 // Returns [{ stock, stage, score, tags }], best score first. This strategy has
 // no stage, so stage is null.
-export function pick(stocks, { scanTime = Date.now() } = {}) {
+export function pick(stocks, { scanTime = Date.now(), targetPercent } = {}) {
   return stocks
-    .filter(isTradable)
+    .filter((s) => isTradable(s, targetPercent))
     .map((stock) => ({ stock, result: score(stock, { scanTime }) }))
     .filter((r) => r.result.score >= MIN_SCORE)
     .sort((a, b) => b.result.score - a.result.score)

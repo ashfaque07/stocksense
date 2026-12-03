@@ -29,11 +29,11 @@ export const strategy = {
   pick
 }
 
-// stocks: today's gainers snapshot. ctx: { day, buyStages }.
+// stocks: today's gainers snapshot. ctx: { day, buyStages, targetPercent }.
 // Returns [{ stock, stage, score, tags }], best score first.
-export function pick(stocks, { day, buyStages = DEFAULT_BUY_STAGES } = {}) {
+export function pick(stocks, { day, buyStages = DEFAULT_BUY_STAGES, targetPercent } = {}) {
   const candidates = stocks
-    .filter((s) => isTradable(s) && s.aiRecommended)
+    .filter((s) => isTradable(s, targetPercent) && s.aiRecommended)
     .map((s) => ({ ...s, date: day }))
   if (!candidates.length) return []
 

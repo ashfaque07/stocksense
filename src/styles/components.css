@@ -291,6 +291,11 @@
 .segmented-btn:focus-visible { outline: none; box-shadow: var(--focus-ring); }
 .segmented-btn.active { background: var(--accent-primary); color: #fff; }
 .segmented-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+.seg-short { display: none; }
+@media (max-width: 767px) {
+  .seg-full { display: none; }
+  .seg-short { display: inline; }
+}
 
 /* Toast: bottom-centre notification, above the mobile bottom nav */
 .toast-region { position: fixed; left: 0; right: 0; bottom: var(--space-4); z-index: 300; display: flex; justify-content: center; padding-inline: var(--space-3); pointer-events: none; }
