@@ -21,6 +21,7 @@ import { ensureHolidays, isHoliday } from './holidayService.js'
 import { recommendBestSymbols } from './trendingAnalysisService.js'
 import { captureTopGainers, hasReportForDate } from './reportService.js'
 import { fetchNseJson } from './nseClient.js'
+import { getUpstoxTrendingStocks } from './upstoxTrendingService.js'
 
 // Minimum minutes between AI best-pick runs.
 const AI_PICK_INTERVAL_MIN = 5
@@ -111,10 +112,24 @@ async function enrichWithSymbolDetails(stocks) {
   return stocks.map((s, i) => ({ ...s, ...details[i] }))
 }
 
-// Fetch the top gainers or losers ("All Securities" bucket) from NSE.
+// Fetch the top gainers or losers. NSE is primary; when NSE fails (it blocks
+// datacenter IPs with 403/503) fall back to rankings computed from Upstox quotes.
 export async function getTrendingStocks(rawType = 'gainers') {
   const type = NSE_INDEX[rawType] ? rawType : 'gainers'
+  try {
+    return await getNseTrendingStocks(type)
+  } catch (nseErr) {
+    console.error('[trending] NSE failed, falling back to Upstox:', nseErr?.message)
+    try {
+      return await getUpstoxTrendingStocks(type)
+    } catch (upstoxErr) {
+      console.error('[trending] Upstox fallback failed:', upstoxErr?.message)
+      throw new Error(`${nseErr?.message}; Upstox fallback: ${upstoxErr?.message}`)
+    }
+  }
+}
 
+async function getNseTrendingStocks(type) {
   const json = await fetchNseJson(
     `${NSE_BASE}${NSE_PATHS.liveAnalysisVariations}?index=${NSE_INDEX[type]}`
   )

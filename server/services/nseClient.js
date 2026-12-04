@@ -5,7 +5,7 @@
 // one) uses the same logic. Import `fetchNseJson` from here instead of
 // re-implementing NSE requests.
 
-import { NSE_BASE, NSE_PATHS } from '../config/index.js'
+import { NSE_BASE, NSE_PATHS, AUTO_TRADE } from '../config/index.js'
 
 // NSE challenges non-browser clients, so mimic a real browser.
 export const NSE_HEADERS = {
@@ -26,10 +26,35 @@ async function getCookies() {
   return cookies.map((c) => c.split(';')[0]).join('; ')
 }
 
-// Fetch an NSE JSON endpoint, trying without cookies first (cheap — avoids the
-// heavy HTML page) and falling back to the cookie handshake only if the direct
-// call fails or returns a non-OK status (for IPs NSE challenges).
+// Fetch an NSE JSON endpoint. First via the VM relay (static IP) when configured,
+// then directly without cookies (cheap — avoids the heavy HTML page), and finally
+// with the cookie handshake, for IPs NSE challenges.
+
+// After a relay failure, skip it for a while so calls don't each wait for a timeout.
+const RELAY_COOLDOWN_MS = 60 * 1000
+let relayDownUntil = 0
+
+async function fetchViaRelay(url) {
+  const { relayUrl, relaySecret } = AUTO_TRADE
+  if (!relayUrl || !relaySecret || !url.startsWith(NSE_BASE) || Date.now() < relayDownUntil) return null
+  try {
+    const res = await nseFetch(`${relayUrl.replace(/\/$/, '')}/nse${url.slice(NSE_BASE.length)}`, {
+      headers: { 'x-secret': relaySecret }
+    })
+    if (res.ok) return await res.json()
+    console.error(`[nse] relay responded with status ${res.status}`)
+  } catch (err) {
+    console.error('[nse] relay failed:', err?.message)
+  }
+  relayDownUntil = Date.now() + RELAY_COOLDOWN_MS
+  return null
+}
+
 export async function fetchNseJson(url) {
+  // Attempt 0: through the VM relay (static IP).
+  const viaRelay = await fetchViaRelay(url)
+  if (viaRelay) return viaRelay
+
   // Attempt 1: direct, no cookies.
   try {
     const res = await nseFetch(url, { headers: NSE_HEADERS })

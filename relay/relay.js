@@ -27,6 +27,34 @@ http
       return res.end(JSON.stringify({ error: "Unauthorized" }));
     }
 
+    // NSE proxy: NSE blocks datacenter IPs (e.g. Netlify), so fetch it from the VM.
+    if (req.url.startsWith("/nse/")) {
+      const NSE_HEADERS = {
+        "User-Agent":
+          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122 Safari/537.36",
+        Accept: "application/json, text/plain, */*",
+        "Accept-Language": "en-US,en;q=0.9",
+        Referer: "https://www.nseindia.com/",
+      };
+      try {
+        const home = await fetch("https://www.nseindia.com/", {
+          headers: NSE_HEADERS,
+          signal: AbortSignal.timeout(10000),
+        });
+        const cookie = (home.headers.getSetCookie?.() || []).map((c) => c.split(";")[0]).join("; ");
+        const nseRes = await fetch("https://www.nseindia.com" + req.url.slice(4), {
+          headers: { ...NSE_HEADERS, Cookie: cookie },
+          signal: AbortSignal.timeout(15000),
+        });
+        res.writeHead(nseRes.status, { "Content-Type": "application/json" });
+        return res.end(await nseRes.text());
+      } catch (err) {
+        console.error("nse forward failed:", req.url, err.cause?.code || err.message);
+        res.writeHead(502, { "Content-Type": "application/json" });
+        return res.end(JSON.stringify({ error: err.message }));
+      }
+    }
+
     let body = "";
     for await (const chunk of req) body += chunk;
 
