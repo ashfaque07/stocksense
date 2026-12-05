@@ -10,6 +10,7 @@
 // `modifiedAt` (updated on every 5-minute refresh).
 
 import {
+  AUTO_TRADE,
   IST_OFFSET_MIN,
   MARKET_OPEN_MIN,
   MARKET_CLOSE_MIN,
@@ -21,6 +22,7 @@ import { ensureHolidays, isHoliday } from './holidayService.js'
 import { recommendBestSymbols } from './trendingAnalysisService.js'
 import { captureTopGainers, hasReportForDate } from './reportService.js'
 import { fetchNseJson } from './nseClient.js'
+import { fetchUpstoxMovers } from './upstoxMarketService.js'
 
 // Minimum minutes between AI best-pick runs.
 const AI_PICK_INTERVAL_MIN = 5
@@ -111,23 +113,72 @@ async function enrichWithSymbolDetails(stocks) {
   return stocks.map((s, i) => ({ ...s, ...details[i] }))
 }
 
-// Fetch the top gainers or losers ("All Securities" bucket) from NSE.
+// Fetch live movers from NSE's MCP server through the VM relay (`/all-sec`).
+// Returns the raw rows for `type`, or null when the relay is unconfigured,
+// fails, or only has end-of-day data (we want live rows).
+async function fetchRelayMovers(type) {
+  if (!AUTO_TRADE.relayUrl || !AUTO_TRADE.relaySecret) return null
+  try {
+    const res = await fetch(`${AUTO_TRADE.relayUrl}/all-sec`, {
+      headers: { Accept: 'application/json', 'x-secret': AUTO_TRADE.relaySecret },
+      signal: AbortSignal.timeout(20000)
+    })
+    if (!res.ok) throw new Error(`relay HTTP ${res.status}`)
+    const json = await res.json()
+    if (json?.source !== 'live') return null
+    const rows = json[type]
+    return Array.isArray(rows) && rows.length ? { rows, updatedAt: json.updatedAt } : null
+  } catch (err) {
+    console.error('[trending] NSE MCP relay failed:', err?.message)
+    return null
+  }
+}
+
+// Fetch the top gainers or losers from NSE's MCP relay, then NSE's direct API
+// ("All Securities" bucket), falling back to Upstox market quotes.
 export async function getTrendingStocks(rawType = 'gainers') {
   const type = NSE_INDEX[rawType] ? rawType : 'gainers'
 
-  const json = await fetchNseJson(
-    `${NSE_BASE}${NSE_PATHS.liveAnalysisVariations}?index=${NSE_INDEX[type]}`
-  )
+  const mcp = await fetchRelayMovers(type)
+  if (mcp) {
+    const stocks = await enrichWithSymbolDetails(mcp.rows.map(normalizeStock))
+    return {
+      source: 'live',
+      type,
+      timestamp: mcp.updatedAt || new Date().toISOString(),
+      count: stocks.length,
+      stocks
+    }
+  }
 
-  const bucket = json.allSec
-  const rows = Array.isArray(bucket?.data) ? bucket.data : []
-  const stocks = await enrichWithSymbolDetails(rows.map(normalizeStock))
+  try {
+    const json = await fetchNseJson(
+      `${NSE_BASE}${NSE_PATHS.liveAnalysisVariations}?index=${NSE_INDEX[type]}`
+    )
+    const bucket = json.allSec
+    const rows = Array.isArray(bucket?.data) ? bucket.data : []
+    if (rows.length) {
+      const stocks = await enrichWithSymbolDetails(rows.map(normalizeStock))
+      return {
+        source: 'live',
+        type,
+        timestamp: bucket?.timestamp || null,
+        count: rows.length,
+        stocks
+      }
+    }
+    console.error('[trending] NSE returned no rows, falling back to Upstox')
+  } catch (err) {
+    console.error('[trending] NSE fetch failed, falling back to Upstox:', err?.message)
+  }
+
+  const stocks = await fetchUpstoxMovers(type)
 
   return {
     source: 'live',
     type,
-    timestamp: bucket?.timestamp || null,
-    count: rows.length,
+    timestamp: new Date().toISOString(),
+    count: stocks.length,
     stocks
   }
 }
@@ -205,41 +256,6 @@ async function recordDailyReport(stocks, { onlyIfMissing = false } = {}) {
 // `createdAt` marks the 09:00 IST day start.
 export async function refreshTrending(rawType = 'gainers') {
   const type = NSE_INDEX[rawType] ? rawType : 'gainers'
-
-  // Never fetch, clear, or start a new day while the market is closed — that is,
-  // on a non-trading day (weekend / public holiday) OR on a trading day before
-  // the 09:00 IST open and after the 15:30 IST close. NSE still serves the
-  // previous session's data outside hours, so refreshing here would wrongly
-  // reset the list and start a new day early (before open). Serve the last
-  // stored snapshot untouched so the previous (stale) stocks stay visible until
-  // the market actually opens.
-  await loadHolidays()
-  if (!isMarketOpen()) {
-    const prev = await readSnapshot(type)
-
-    // Catch-up: if the 15:30 call was missed (late/failed run) the report for
-    // today is still recorded from the last stored snapshot of the day.
-    if (
-      type === 'gainers' &&
-      isTradingDay() &&
-      istMinutes() > MARKET_CLOSE_MIN &&
-      prev?.dayStartedAt &&
-      istDayKey(new Date(prev.dayStartedAt)) === istDayKey()
-    ) {
-      await recordDailyReport(prev.stocks, { onlyIfMissing: true })
-    }
-
-    return {
-      source: 'cache',
-      marketOpen: false,
-      type,
-      dayStartedAt: prev?.dayStartedAt || null,
-      updatedAt: prev?.updatedAt || null,
-      timestamp: prev?.timestamp || null,
-      count: prev?.stocks?.length || 0,
-      stocks: prev?.stocks || []
-    }
-  }
 
   const live = await getTrendingStocks(type)
   const prev = await readSnapshot(type)
