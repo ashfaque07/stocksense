@@ -101,10 +101,15 @@ http
     if (req.method === "GET" && req.url === "/all-sec") {
       const now = Date.now();
       try {
-        if (!nseCache || now - nseLastUpdated >= NSE_CACHE_TTL) {
+        const cached = !!nseCache && now - nseLastUpdated < NSE_CACHE_TTL;
+        if (!cached) {
           nseCache = await fetchNseMovers();
           nseLastUpdated = now;
         }
+        console.log(
+          `[nse-mcp] /all-sec served ${cached ? "from cache" : "fresh"} source=${nseCache.source} ` +
+            `gainers=${nseCache.gainers.length} losers=${nseCache.losers.length} updatedAt=${nseCache.updatedAt}`
+        );
         res.writeHead(200, { "Content-Type": "application/json" });
         return res.end(JSON.stringify(nseCache));
       } catch (err) {

@@ -12,6 +12,7 @@
     "trade:replay": "node server/scripts/replayTradingDay.js --file=server/scripts/fixtures/recorded-day.json",
     "trade:replay:summary": "node server/scripts/replayTradingDay.js --file=server/scripts/fixtures/recorded-day.json --summary",
     "trade:simulate": "node server/scripts/simulateTradingDay.js",
+    "relay:deploy": "scp -i \"C:\\Users\\e127108\\Downloads\\ssh-key-2026-11-26.key\" relay/relay.js ubuntu@129.154.252.253:/home/ubuntu/relay.new.js && ssh -i \"C:\\Users\\e127108\\Downloads\\ssh-key-2026-11-26.key\" ubuntu@129.154.252.253 \"node --check ~/relay.new.js && cp ~/relay.js ~/relay.js.bak && mv ~/relay.new.js ~/relay.js && pm2 restart upstox-relay && sleep 2 && pm2 logs upstox-relay --lines 10 --nostream\"",
     "start": "concurrently \"npm run server\" \"npm run dev\""
   },
   "dependencies": {

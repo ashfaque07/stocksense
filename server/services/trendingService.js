@@ -142,8 +142,10 @@ export async function getTrendingStocks(rawType = 'gainers') {
   const mcp = await fetchRelayMovers(type)
   if (mcp) {
     const stocks = await enrichWithSymbolDetails(mcp.rows.map(normalizeStock))
+    console.log(`[trending] ${type}: ${stocks.length} rows via relay (updatedAt ${mcp.updatedAt})`)
     return {
       source: 'live',
+      via: 'relay',
       type,
       timestamp: mcp.updatedAt || new Date().toISOString(),
       count: stocks.length,
@@ -159,8 +161,10 @@ export async function getTrendingStocks(rawType = 'gainers') {
     const rows = Array.isArray(bucket?.data) ? bucket.data : []
     if (rows.length) {
       const stocks = await enrichWithSymbolDetails(rows.map(normalizeStock))
+      console.log(`[trending] ${type}: ${rows.length} rows via nse (direct)`)
       return {
         source: 'live',
+        via: 'nse',
         type,
         timestamp: bucket?.timestamp || null,
         count: rows.length,
@@ -173,9 +177,11 @@ export async function getTrendingStocks(rawType = 'gainers') {
   }
 
   const stocks = await fetchUpstoxMovers(type)
+  console.log(`[trending] ${type}: ${stocks.length} rows via upstox`)
 
   return {
     source: 'live',
+    via: 'upstox',
     type,
     timestamp: new Date().toISOString(),
     count: stocks.length,
@@ -321,6 +327,7 @@ export async function refreshTrending(rawType = 'gainers') {
     dayStartedAt: isNewDay ? now : prev.dayStartedAt,
     updatedAt: now,
     aiRunAt,
+    via: live.via,
     timestamp: live.timestamp,
     count: stocks.length,
     stocks
