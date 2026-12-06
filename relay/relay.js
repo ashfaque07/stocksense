@@ -6,6 +6,77 @@
 // (CommonJS on purpose: it is a standalone script, not part of the ESM app.)
 
 const http = require("http");
+const { Client } = require("@modelcontextprotocol/sdk/client/index.js");
+const {
+  StreamableHTTPClientTransport,
+} = require("@modelcontextprotocol/sdk/client/streamableHttp.js");
+
+// NSE MCP servers (see https://www.nseindia.in/nse-mcp). Plain HTTPS, no browser needed.
+const NSE_LIVE_MCP = "https://mcp.nseindia.in/cmmkt/mcp"; // near-real-time (1-3 min delay)
+const NSE_EOD_MCP = "https://mcp.nseindia.in/bhavcopy/cm/mcp"; // end-of-day, published after close
+const MOVERS_LIMIT = 20;
+
+let nseCache = null;
+let nseLastUpdated = 0;
+const NSE_CACHE_TTL = 60 * 1000;
+
+async function callMcpTool(url, name, args) {
+  const transport = new StreamableHTTPClientTransport(new URL(url));
+  const client = new Client({ name: "oracle-vm-nse-relay", version: "1.0.0" }, { capabilities: {} });
+  try {
+    await client.connect(transport);
+    const res = await client.callTool({ name, arguments: args });
+    const text = res.content?.find((c) => c.type === "text")?.text;
+    let parsed = null;
+    try {
+      parsed = text ? JSON.parse(text) : null;
+    } catch {
+      parsed = null;
+    }
+    return { isError: !!res.isError, parsed, text };
+  } finally {
+    await transport.close().catch(() => {});
+  }
+}
+
+const todayIst = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+
+// Live movers first; when NSE's live cache is empty, fall back to end-of-day data.
+async function fetchNseMovers() {
+  try {
+    const live = await callMcpTool(NSE_LIVE_MCP, "nse_get_market_movers", {
+      indexName: "",
+      limit: MOVERS_LIMIT,
+    });
+    if (!live.isError && live.parsed && !live.parsed.error) {
+      return {
+        source: "live",
+        updatedAt: new Date().toISOString(),
+        gainers: live.parsed.gainers ?? [],
+        losers: live.parsed.losers ?? [],
+        raw: live.parsed.gainers || live.parsed.losers ? undefined : live.parsed,
+      };
+    }
+  } catch (err) {
+    console.error("[nse-mcp] live failed:", err.message);
+  }
+
+  const date = todayIst();
+  const [gain, loss] = await Promise.all(
+    ["gain", "loss"].map((direction) =>
+      callMcpTool(NSE_EOD_MCP, "get_top_movers", { date, n: MOVERS_LIMIT, direction })
+    )
+  );
+  if (gain.isError || loss.isError || !gain.parsed || !loss.parsed) {
+    throw new Error(gain.text || loss.text || "No NSE movers data");
+  }
+  return {
+    source: "eod",
+    updatedAt: gain.parsed.date || date,
+    gainers: gain.parsed.stocks || [],
+    losers: loss.parsed.stocks || [],
+  };
+}
 
 // Keeps the VM from being reclaimed as idle (Oracle Always Free). Remove if not needed.
 const keepAliveBuffer = Buffer.alloc(270 * 1024 * 1024, 1);
@@ -25,6 +96,27 @@ http
     if (req.headers["x-secret"] !== SECRET) {
       res.writeHead(403, { "Content-Type": "application/json" });
       return res.end(JSON.stringify({ error: "Unauthorized" }));
+    }
+
+    if (req.method === "GET" && req.url === "/all-sec") {
+      const now = Date.now();
+      try {
+        const cached = !!nseCache && now - nseLastUpdated < NSE_CACHE_TTL;
+        if (!cached) {
+          nseCache = await fetchNseMovers();
+          nseLastUpdated = now;
+        }
+        console.log(
+          `[nse-mcp] /all-sec served ${cached ? "from cache" : "fresh"} source=${nseCache.source} ` +
+            `gainers=${nseCache.gainers.length} losers=${nseCache.losers.length} updatedAt=${nseCache.updatedAt}`
+        );
+        res.writeHead(200, { "Content-Type": "application/json" });
+        return res.end(JSON.stringify(nseCache));
+      } catch (err) {
+        console.error("[nse-mcp] all-sec failed:", err.message);
+        res.writeHead(502, { "Content-Type": "application/json" });
+        return res.end(JSON.stringify({ error: "Failed to fetch NSE movers", details: err.message }));
+      }
     }
 
     let body = "";
