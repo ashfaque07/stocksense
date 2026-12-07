@@ -134,24 +134,10 @@ async function fetchRelayMovers(type) {
   }
 }
 
-// Fetch the top gainers or losers from NSE's MCP relay, then NSE's direct API
-// ("All Securities" bucket), falling back to Upstox market quotes.
+// Fetch the top gainers or losers from NSE's direct API ("All Securities"
+// bucket), then NSE's MCP via the VM relay, falling back to Upstox market quotes.
 export async function getTrendingStocks(rawType = 'gainers') {
   const type = NSE_INDEX[rawType] ? rawType : 'gainers'
-
-  const mcp = await fetchRelayMovers(type)
-  if (mcp) {
-    const stocks = await enrichWithSymbolDetails(mcp.rows.map(normalizeStock))
-    console.log(`[trending] ${type}: ${stocks.length} rows via relay (updatedAt ${mcp.updatedAt})`)
-    return {
-      source: 'live',
-      via: 'relay',
-      type,
-      timestamp: mcp.updatedAt || new Date().toISOString(),
-      count: stocks.length,
-      stocks
-    }
-  }
 
   try {
     const json = await fetchNseJson(
@@ -171,10 +157,25 @@ export async function getTrendingStocks(rawType = 'gainers') {
         stocks
       }
     }
-    console.error('[trending] NSE returned no rows, falling back to Upstox')
+    console.error('[trending] NSE returned no rows, falling back to relay')
   } catch (err) {
-    console.error('[trending] NSE fetch failed, falling back to Upstox:', err?.message)
+    console.error('[trending] NSE fetch failed, falling back to relay:', err?.message)
   }
+
+  const mcp = await fetchRelayMovers(type)
+  if (mcp) {
+    const stocks = await enrichWithSymbolDetails(mcp.rows.map(normalizeStock))
+    console.log(`[trending] ${type}: ${stocks.length} rows via relay (updatedAt ${mcp.updatedAt})`)
+    return {
+      source: 'live',
+      via: 'relay',
+      type,
+      timestamp: mcp.updatedAt || new Date().toISOString(),
+      count: stocks.length,
+      stocks
+    }
+  }
+  console.error('[trending] relay unavailable, falling back to Upstox')
 
   const stocks = await fetchUpstoxMovers(type)
   console.log(`[trending] ${type}: ${stocks.length} rows via upstox`)
