@@ -41,43 +41,6 @@ async function callMcpTool(url, name, args) {
 
 const todayIst = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 
-// The movers list has no open/high/low. Fill them from the per-symbol quote tool,
-// over a single MCP connection. Best-effort: rows keep working without them.
-async function addOhlc(rows) {
-  const symbols = [...new Set(rows.map((r) => r.symbol).filter(Boolean))];
-  if (!symbols.length) return;
-  const transport = new StreamableHTTPClientTransport(new URL(NSE_LIVE_MCP));
-  const client = new Client({ name: "oracle-vm-nse-relay", version: "1.0.0" }, { capabilities: {} });
-  try {
-    await client.connect(transport);
-    const quotes = new Map();
-    await Promise.all(
-      symbols.map(async (symbol) => {
-        try {
-          const res = await client.callTool({ name: "cm_get_stock_quote", arguments: { symbol } });
-          const text = res.content?.find((c) => c.type === "text")?.text;
-          const stock = text ? JSON.parse(text).stock : null;
-          if (!res.isError && stock) quotes.set(symbol, stock);
-        } catch (err) {
-          console.error("[nse-mcp] quote failed for", symbol, err.message);
-        }
-      })
-    );
-    for (const row of rows) {
-      const q = quotes.get(row.symbol);
-      if (!q) continue;
-      row.open_price = q.openPrice ?? null;
-      row.high_price = q.highPrice ?? null;
-      row.low_price = q.lowPrice ?? null;
-    }
-    console.log(`[nse-mcp] ohlc added for ${quotes.size}/${symbols.length} symbols`);
-  } catch (err) {
-    console.error("[nse-mcp] ohlc enrichment failed:", err.message);
-  } finally {
-    await transport.close().catch(() => {});
-  }
-}
-
 // Live movers first; when NSE's live cache is empty, fall back to end-of-day data.
 async function fetchNseMovers() {
   try {
@@ -86,14 +49,11 @@ async function fetchNseMovers() {
       limit: MOVERS_LIMIT,
     });
     if (!live.isError && live.parsed && !live.parsed.error) {
-      const gainers = live.parsed.gainers ?? [];
-      const losers = live.parsed.losers ?? [];
-      await addOhlc([...gainers, ...losers]);
       return {
         source: "live",
         updatedAt: new Date().toISOString(),
-        gainers,
-        losers,
+        gainers: live.parsed.gainers ?? [],
+        losers: live.parsed.losers ?? [],
         raw: live.parsed.gainers || live.parsed.losers ? undefined : live.parsed,
       };
     }
