@@ -1,7 +1,7 @@
 // Settings: admin key, Upstox access token, trade limits, and the Off / Paper / Live choice for each strategy.
 
 import { useCallback, useEffect, useState } from 'react'
-import { fetchTrades, saveUpstoxToken, saveStrategyMode, saveTradeConfig } from '../services/tradeApi.js'
+import { fetchTrades, saveUpstoxToken, saveUpstoxCredentials, saveStrategyMode, saveTradeConfig } from '../services/tradeApi.js'
 import { isMockEnabled } from '../mocks/flag.js'
 import { STRATEGIES } from '../strategies/index.js'
 import { ICONS } from '../constants/ui.js'
@@ -28,6 +28,7 @@ export default function Settings() {
   const [notice, setNotice] = useState(null)
   const [loadError, setLoadError] = useState('')
   const [limits, setLimits] = useState(() => toDraft(null))
+  const [creds, setCreds] = useState({ apiKey: '', pin: '', totpSecret: '' })
 
   const notify = (text, tone = 'success') => setNotice({ id: Date.now(), text, tone })
   const closeNotice = useCallback(() => setNotice(null), [])
@@ -109,6 +110,15 @@ export default function Settings() {
   const saveToken = async () => {
     const out = await act(() => saveUpstoxToken(adminKey, token), 'Access token saved.')
     if (out) setToken('')
+  }
+
+  // Blank boxes are left unchanged on the server, so one field can be updated alone.
+  const saveCreds = async () => {
+    const out = await act(() => saveUpstoxCredentials(adminKey, creds), 'Upstox login details saved.')
+    if (out) {
+      setCreds({ apiKey: '', pin: '', totpSecret: '' })
+      setStatus((s) => ({ ...s, upstoxCredentials: out.upstoxCredentials }))
+    }
   }
 
   const changeMode = async (strategy, mode) => {
@@ -195,6 +205,37 @@ export default function Settings() {
             </button>
           </div>
           <small>Valid for the day. Only needed for live orders. Stored on the server.</small>
+        </div>
+        <div className="at-token">
+          <h4>Upstox login (daily auto-refresh)</h4>
+          {[
+            ['apiKey', 'API key', 'Upstox API key'],
+            ['pin', 'PIN', 'Upstox PIN'],
+            ['totpSecret', 'TOTP secret', 'TOTP secret (base32)']
+          ].map(([key, label, placeholder]) => (
+            <div key={key} className="at-token-row">
+              <input
+                id={`settings-upstox-${key}`}
+                className="at-input"
+                type="password"
+                autoComplete="off"
+                placeholder={status?.upstoxCredentials?.[key] ? `${label} saved. Enter a new one to replace` : placeholder}
+                aria-label={`Upstox ${label}`}
+                value={creds[key]}
+                onChange={(e) => setCreds((c) => ({ ...c, [key]: e.target.value }))}
+              />
+            </div>
+          ))}
+          <div className="at-token-row">
+            <button
+              className="at-btn at-btn-primary"
+              onClick={saveCreds}
+              disabled={busy || !unlocked || !(creds.apiKey || creds.pin || creds.totpSecret)}
+            >
+              Save login details
+            </button>
+          </div>
+          <small>Used to fetch a fresh token each day in live mode. Stored on the server and never shown again.</small>
         </div>
       </div>
 

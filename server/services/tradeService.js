@@ -576,7 +576,23 @@ async function runCycleLocked() {
 }
 
 export async function getTradeStatus() {
-  const trades = await listTrades()
+  const rows = await listTrades()
+  // Attach the latest price and unrealized P&L to open trades (one quote per symbol).
+  const symbols = [...new Set(rows.filter((t) => t.status === 'OPEN').map((t) => t.symbol))]
+  const prices = new Map()
+  await Promise.all(
+    symbols.map(async (sym) => {
+      try {
+        prices.set(sym, await getLastPrice(sym))
+      } catch (err) {
+        console.error('[trade] last price failed:', sym, err?.message)
+      }
+    })
+  )
+  const trades = rows.map((t) => {
+    const last = t.status === 'OPEN' ? prices.get(t.symbol) : null
+    return last ? { ...t, last_price: last, unrealized_pnl: round2((last - Number(t.entry_price)) * Number(t.qty)) } : t
+  })
   const closed = trades.filter((t) => t.status === 'CLOSED')
   return {
     mode: AUTO_TRADE.live ? 'live' : 'paper',

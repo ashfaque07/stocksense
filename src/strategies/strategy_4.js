@@ -36,7 +36,7 @@ export const strategy = {
     `Market cap ${MIN_MARKET_CAP_CR} to ${MAX_MARKET_CAP_CR} Cr`,
     `Change ${MIN_CHANGE_PERCENT}% or more with turnover/market cap above ${MIN_TURNOVER_MCAP_PERCENT}%`,
     'The change and turnover condition must be met before 13:00 IST (checked in history)',
-    'Same entry window, exits, limit and capital as Strategy 1'
+    'Exit on {sl}% stop loss, {target}% target or 15:15 square-off'
   ],
   pick
 }

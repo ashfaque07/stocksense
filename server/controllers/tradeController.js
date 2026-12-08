@@ -7,6 +7,7 @@
 import { timingSafeEqual } from 'node:crypto'
 import { AUTO_TRADE } from '../config/index.js'
 import { getTradeStatus, runCycle, saveAccessToken, setStrategyMode, setTradeConfig } from '../services/tradeService.js'
+import { getUpstoxCredentialStatus, setUpstoxCredentials } from '../services/upstoxAuthService.js'
 
 function authorized(provided) {
   const expected = Buffer.from(AUTO_TRADE.adminKey)
@@ -14,7 +15,7 @@ function authorized(provided) {
   return expected.length > 0 && expected.length === given.length && timingSafeEqual(expected, given)
 }
 
-// kind: 'status' | 'run' | 'token' | 'mode' | 'config'
+// kind: 'status' | 'run' | 'token' | 'mode' | 'config' | 'credentials'
 export async function handleTradeRequest(kind, { method, adminKey, body }) {
   if (!AUTO_TRADE.adminKey) {
     return { status: 503, body: { error: 'Set TRADE_ADMIN_KEY to use trading endpoints.' } }
@@ -24,7 +25,7 @@ export async function handleTradeRequest(kind, { method, adminKey, body }) {
   try {
     if (kind === 'status') {
       if (method !== 'GET') return { status: 405, body: { error: 'Method not allowed.' } }
-      return { status: 200, body: await getTradeStatus() }
+      return { status: 200, body: { ...(await getTradeStatus()), upstoxCredentials: await getUpstoxCredentialStatus() } }
     }
     if (method !== 'POST') return { status: 405, body: { error: 'Method not allowed.' } }
     if (kind === 'run') return { status: 200, body: await runCycle() }
@@ -34,6 +35,9 @@ export async function handleTradeRequest(kind, { method, adminKey, body }) {
     }
     if (kind === 'config') {
       return { status: 200, body: { config: await setTradeConfig(body) } }
+    }
+    if (kind === 'credentials') {
+      return { status: 200, body: { upstoxCredentials: await setUpstoxCredentials(body) } }
     }
 
     const token = String(body?.token || '').trim()

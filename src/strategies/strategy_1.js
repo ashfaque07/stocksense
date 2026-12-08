@@ -24,7 +24,7 @@ export const strategy = {
     'Screener stage IMMINENT or COILING',
     'Skips stocks that touched the upper circuit',
     'Entries 09:30 to 15:15 IST, max 3 trades a day',
-    'Exit on 5% stop loss, 3% target or 15:15 square-off'
+    'Exit on {sl}% stop loss, {target}% target or 15:15 square-off'
   ],
   pick
 }

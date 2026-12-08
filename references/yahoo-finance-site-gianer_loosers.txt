@@ -1,0 +1,94 @@
+URL: 
+https://finance.yahoo.com/research-hub/screener/gainers/?start=0&count=25
+
+Request Method:
+fetch("https://query1.finance.yahoo.com/v1/finance/screener?formatted=true&useRecordsResponse=true&lang=en-US&region=US&crumb=Us8SbIWZxGd", {
+  "headers": {
+    "accept": "*/*",
+    "accept-language": "en-US,en;q=0.9",
+    "content-type": "application/json",
+    "priority": "u=1, i",
+    "x-crumb": "Us8SbIWZxGd"
+  },
+  "referrer": "https://finance.yahoo.com/research-hub/screener/gainers/?start=0&count=25",
+  "body": "{\"size\":25,\"offset\":0,\"sortType\":\"desc\",\"sortField\":\"percentchange\",\"includeFields\":[\"ticker\",\"companyshortname\",\"intradayprice\",\"intradaypricechange\",\"percentchange\",\"dayvolume\",\"avgdailyvol3m\",\"intradaymarketcap\",\"peratio.lasttwelvemonths\",\"day_open_price\",\"fiftytwowklow\",\"fiftytwowkhigh\",\"region\",\"quotesCurrency\",\"financialCurrency\"],\"topOperator\":\"AND\",\"query\":{\"operator\":\"and\",\"operands\":[{\"operator\":\"or\",\"operands\":[{\"operator\":\"gt\",\"operands\":[\"percentchange\",3]}]},{\"operator\":\"or\",\"operands\":[{\"operator\":\"eq\",\"operands\":[\"region\",\"in\"]}]},{\"operator\":\"or\",\"operands\":[{\"operator\":\"btwn\",\"operands\":[\"intradaymarketcap\",2000000000,10000000000]},{\"operator\":\"btwn\",\"operands\":[\"intradaymarketcap\",10000000000,100000000000]},{\"operator\":\"gt\",\"operands\":[\"intradaymarketcap\",100000000000]}]},{\"operator\":\"or\",\"operands\":[{\"operator\":\"gte\",\"operands\":[\"intradayprice\",5]}]},{\"operator\":\"or\",\"operands\":[{\"operator\":\"gt\",\"operands\":[\"dayvolume\",15000]}]}]},\"quoteType\":\"EQUITY\"}",
+  "method": "POST",
+  "mode": "cors",
+  "credentials": "include"
+});
+
+Response:
+{
+    "finance": {
+        "result": [
+            {
+                "start": 0,
+                "count": 25,
+                "total": 176,
+                "records": [
+                    {
+                        "marketCap": {
+                            "raw": 2.4458539317273827E9,
+                            "fmt": "2.446B",
+                            "longFmt": "2,445,853,931"
+                        },
+                        "ticker": "GOLDTECH.BO",
+                        "financialCurrency": "INR",
+                        "avgDailyVol3m": {
+                            "raw": 3476.15,
+                            "fmt": "3,476",
+                            "longFmt": "3,476"
+                        },
+                        "fulldayChangePercent": {
+                            "raw": 19.999998,
+                            "fmt": "20.00%"
+                        },
+                        "quotesCurrency": "INR",
+                        "regularMarketChange": {
+                            "raw": 7.799999,
+                            "fmt": "7.80"
+                        },
+                        "companyName": "AION-TECH Solutions Limited",
+                        "regularMarketOpen": {
+                            "raw": 41.0,
+                            "fmt": "41.00"
+                        },
+                        "fulldayChange": {
+                            "raw": 7.799999,
+                            "fmt": "7.80"
+                        },
+                        "regularMarketChangePercent": {
+                            "raw": 19.999998,
+                            "fmt": "20.00%"
+                        },
+                        "fulldayPrice": {
+                            "raw": 46.8,
+                            "fmt": "46.80"
+                        },
+                        "regularMarketPrice": {
+                            "raw": 46.8,
+                            "fmt": "46.80"
+                        },
+                        "fiftyTwoWeekLow": {
+                            "raw": 30.25,
+                            "fmt": "30.25"
+                        },
+                        "regularMarketVolume": {
+                            "raw": 22624,
+                            "fmt": "22,624",
+                            "longFmt": "22,624"
+                        },
+                        "region": "in",
+                        "fiftyTwoWeekHigh": {
+                            "raw": 68.6,
+                            "fmt": "68.60"
+                        }
+                    }
+                ],
+                "userHasReadRecord": false,
+                "useRecords": true
+            }
+        ],
+        "error": null
+    }
+}

@@ -22,6 +22,7 @@ import { fmtNum, fmtCount, fmtCompact, fmtTime, fmtDate } from '../utils/format.
 const PAGE_SIZE = 10
 
 const SORT_OPTIONS = [
+  ['ai', 'AI recommended'],
   ['symbol', 'Symbol'],
   ['ltp', '% change'],
   ['open', 'Open'],
@@ -87,6 +88,7 @@ export default function TrendingStocks() {
   // Value accessors per sortable column.
   const sortValue = (s, key) => {
     switch (key) {
+      case 'ai': return s.aiRecommended ? 0 : 1 // ascending puts AI picks first
       case 'symbol': return (s.symbol ?? '').toString().toLowerCase()
       case 'ltp': return s.percentChange
       case 'open': return s.open

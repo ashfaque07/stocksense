@@ -59,7 +59,16 @@ export function buildDummyTradesPayload() {
         pnl: null,
         entry_time: at(day, entryTime),
         exit_time: null,
-        signal: st.id === 'strategy1' ? { stage: n % 2 ? 'COILING' : 'IMMINENT' } : { stage: null, score: 70 + ((n * 7) % 30) },
+        signal:
+          st.id === 'strategy1'
+            ? { stage: n % 2 ? 'COILING' : 'IMMINENT' }
+            : st.id === 'strategy4'
+              ? {
+                  stage: null,
+                  score: round2(1 + ((n * 7) % 10) / 10),
+                  tags: [`Turnover/MCap ${round2(1 + ((n * 7) % 10) / 10).toFixed(2)}%`]
+                }
+              : { stage: null, score: 70 + ((n * 7) % 30) },
         error: null
       }
       if (outcome === 'W' || outcome === 'L') {
@@ -69,6 +78,10 @@ export function buildDummyTradesPayload() {
         trade.exit_reason = outcome === 'W' ? 'TARGET' : 'STOP_LOSS'
         trade.pnl = round2((exit - entry) * qty)
         trade.exit_time = at(day, outTime)
+      } else {
+        const last = round2(entry * (1 + (((n % 5) - 2) * 0.006)))
+        trade.last_price = last
+        trade.unrealized_pnl = round2((last - entry) * qty)
       }
       trades.push(trade)
       n += 1

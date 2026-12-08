@@ -42,7 +42,8 @@ export const strategy = {
     'Trading volume 35: cumulative shares, best from 50 lakh up',
     'Opening gap 25: best when the gap is 0-2%, falls as it grows',
     `Buys the highest scores, ${MIN_SCORE} or above`,
-    'No AI pick or screener stage needed. Same entry window, exits, limit and capital as Strategy 1'
+    'No AI pick or screener stage needed.',
+    'Exit on {sl}% stop loss, {target}% target or 15:15 square-off'
   ],
   pick
 }

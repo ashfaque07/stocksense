@@ -17,6 +17,60 @@ const RETRY_MS = 10 * 60 * 1000 // after a failure, retry at most every 10 minut
 const TOTP_URL = 'https://api.upstox.com/v2/totp-login/authorization/token'
 const BASE32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'
 
+// Login credentials, editable in Settings. Saved values (database) win; the UPSTOX_* env
+// vars are only a fallback for fields never saved.
+const CREDS_KEY = 'upstox_credentials'
+
+export async function getUpstoxCredentials() {
+  let saved = null
+  try {
+    saved = await getSetting(CREDS_KEY)
+  } catch (err) {
+    console.error('[upstox-auth] could not read saved credentials, using env:', err?.message)
+  }
+  return {
+    upstoxApiKey: saved?.apiKey || AUTO_TRADE.upstoxApiKey,
+    upstoxPin: saved?.pin || AUTO_TRADE.upstoxPin,
+    upstoxTotpSecret: saved?.totpSecret || AUTO_TRADE.upstoxTotpSecret
+  }
+}
+
+// Which credentials exist. Never returns the secrets themselves.
+export async function getUpstoxCredentialStatus() {
+  const c = await getUpstoxCredentials()
+  return { apiKey: !!c.upstoxApiKey, pin: !!c.upstoxPin, totpSecret: !!c.upstoxTotpSecret }
+}
+
+// Accepts any subset of { apiKey, pin, totpSecret }; blank fields are left unchanged.
+export async function setUpstoxCredentials(patch) {
+  const fail = (message) => Object.assign(new Error(message), { status: 400 })
+  const clean = (v) => (typeof v === 'string' ? v.trim() : '')
+  const next = {}
+  const apiKey = clean(patch?.apiKey)
+  const pin = clean(patch?.pin)
+  const totpSecret = clean(patch?.totpSecret)
+  if (apiKey) next.apiKey = apiKey
+  if (pin) {
+    if (!/^\d{4,8}$/.test(pin)) throw fail('PIN must be 4 to 8 digits.')
+    next.pin = pin
+  }
+  if (totpSecret) {
+    try {
+      base32Decode(totpSecret)
+    } catch {
+      throw fail('TOTP secret is not valid base32.')
+    }
+    next.totpSecret = totpSecret
+  }
+  if (!Object.keys(next).length) throw fail('Nothing to update.')
+
+  const saved = (await getSetting(CREDS_KEY).catch(() => null)) || {}
+  await setSetting(CREDS_KEY, { ...saved, ...next })
+  // Let the next trade-run tick try the login right away with the new credentials.
+  await setSetting(ATTEMPT_KEY, '0')
+  return getUpstoxCredentialStatus()
+}
+
 function base32Decode(input) {
   const clean = String(input).toUpperCase().replace(/[\s=-]/g, '')
   let bits = ''
@@ -41,9 +95,9 @@ export function generateTotp(secret, nowMs = Date.now()) {
 }
 
 export async function refreshUpstoxToken() {
-  const { upstoxApiKey, upstoxPin, upstoxTotpSecret } = AUTO_TRADE
+  const { upstoxApiKey, upstoxPin, upstoxTotpSecret } = await getUpstoxCredentials()
   if (!upstoxApiKey || !upstoxPin || !upstoxTotpSecret) {
-    throw new Error('Set UPSTOX_API_KEY, UPSTOX_PIN and UPSTOX_TOTP_SECRET to auto-refresh the token.')
+    throw new Error('Save the Upstox API key, PIN and TOTP secret in Settings to auto-refresh the token.')
   }
 
   const res = await fetch(TOTP_URL, {
@@ -65,9 +119,10 @@ export async function refreshUpstoxToken() {
 // Called on every trade-run tick. Refreshes the token once per IST day, only in
 // live mode with credentials configured. Never throws, so trading isn't blocked.
 export async function ensureFreshToken() {
-  const { live, upstoxApiKey, upstoxPin, upstoxTotpSecret } = AUTO_TRADE
-  if (!live || !upstoxApiKey || !upstoxPin || !upstoxTotpSecret) return null
+  if (!AUTO_TRADE.live) return null
   try {
+    const { upstoxApiKey, upstoxPin, upstoxTotpSecret } = await getUpstoxCredentials()
+    if (!upstoxApiKey || !upstoxPin || !upstoxTotpSecret) return null
     const today = istHolidayKey()
     if ((await getSetting(DAY_KEY)) === today) return null
     const lastAttempt = Number(await getSetting(ATTEMPT_KEY)) || 0

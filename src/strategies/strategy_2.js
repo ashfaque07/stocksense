@@ -40,7 +40,8 @@ export const strategy = {
     'Opening gap 10, momentum consistency 10',
     'Upper-circuit distance 5, AI pick 5, breakout 5',
     `Buys the highest scores, ${MIN_SCORE} or above`,
-    'No AI pick required. Same entry window, exits, limit and capital as Strategy 1'
+    'No AI pick required.',
+    'Exit on {sl}% stop loss, {target}% target or 15:15 square-off'
   ],
   pick
 }

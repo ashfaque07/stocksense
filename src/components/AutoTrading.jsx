@@ -38,6 +38,16 @@ function StatusBadge({ trade }) {
 // Strategy 1 signals have a screener stage; stage-less strategies (Strategy 2) show their score.
 function StageBadge({ signal }) {
   if (signal?.stage) return <span className={`at-stage at-stage-${signal.stage}`}>{signal.stage}</span>
+  // Strategy 4's score is a turnover/market-cap ratio, so show that tag instead of a bare number.
+  const ratioTag = signal?.tags?.find((t) => t.startsWith('Turnover/MCap'))
+  if (ratioTag) {
+    const pct = parseFloat(ratioTag.split(' ').pop())
+    return (
+      <span className="at-stage" title={ratioTag}>
+        TO/MC {Number.isFinite(pct) ? pct.toFixed(1) : '-'}%
+      </span>
+    )
+  }
   if (signal?.score != null) return <span className="at-stage">Score {signal.score}</span>
   return null
 }
@@ -160,6 +170,9 @@ export default function AutoTrading() {
   const todayPnl = scoped
     .filter((t) => t.trade_date === today && t.status === 'CLOSED')
     .reduce((sum, t) => sum + Number(t.pnl || 0), 0)
+  const unrealizedPnl = scoped
+    .filter((t) => t.status === 'OPEN')
+    .reduce((sum, t) => sum + Number(t.unrealized_pnl || 0), 0)
   const cfg = data?.config
   const modeLabel = data ? data.mode[0].toUpperCase() + data.mode.slice(1) : '-'
 
@@ -218,6 +231,8 @@ export default function AutoTrading() {
         <p className="at-today">
           Realized today:{' '}
           <strong className={todayPnl >= 0 ? 'pos' : 'neg'}>{signed(todayPnl)}</strong>
+          {' · '}Unrealized:{' '}
+          <strong className={unrealizedPnl >= 0 ? 'pos' : 'neg'}>{signed(unrealizedPnl)}</strong>
         </p>
       )}
 
@@ -280,9 +295,12 @@ export default function AutoTrading() {
                           i
                         </button>
                         <ul id={`strat-rules-${s.id}`} role="tooltip" className="at-strat-rules">
-                          {s.rules.map((r) => (
-                            <li key={r}>{r}</li>
-                          ))}
+                          {s.rules.map((r) => {
+                            const text = r
+                              .replace('{sl}', cfg?.stopLossPercent ?? s.stopLossPercent)
+                              .replace('{target}', cfg?.targetPercent ?? s.targetPercent)
+                            return <li key={r}>{text}</li>
+                          })}
                         </ul>
                       </span>
                     )}

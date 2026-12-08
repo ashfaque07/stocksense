@@ -45,6 +45,11 @@ export async function router(req, res) {
     return
   }
 
+  if (req.url.startsWith('/api/trade-credentials')) {
+    await handleTradeNode('credentials', req, res)
+    return
+  }
+
   if (req.url.startsWith('/api/trades')) {
     await handleTradeNode('status', req, res)
     return

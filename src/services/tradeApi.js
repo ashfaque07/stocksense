@@ -23,3 +23,6 @@ export const saveStrategyMode = (adminKey, strategy, mode) =>
 
 export const saveTradeConfig = (adminKey, config) =>
   call('/api/trade-config', adminKey, { method: 'POST', body: JSON.stringify(config) })
+
+export const saveUpstoxCredentials = (adminKey, credentials) =>
+  call('/api/trade-credentials', adminKey, { method: 'POST', body: JSON.stringify(credentials) })
