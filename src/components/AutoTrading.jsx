@@ -165,7 +165,7 @@ export default function AutoTrading() {
   const todayTrades = scoped.filter((t) => t.trade_date === today && ['PENDING', 'OPEN', 'CLOSED'].includes(t.status))
   const openCount = scoped.filter((t) => t.status === 'OPEN').length
   const totalPnl = scoped
-    .filter((t) => t.status === 'CLOSED')
+    .filter((t) => t.status === 'CLOSED' && (date === 'all' || t.trade_date === date))
     .reduce((sum, t) => sum + Number(t.pnl || 0), 0)
   const todayPnl = scoped
     .filter((t) => t.trade_date === today && t.status === 'CLOSED')
@@ -204,7 +204,7 @@ export default function AutoTrading() {
         <Stat
           label="Total P&L"
           value={data ? signed(totalPnl) : '-'}
-          sub={`Closed trades · ${scopeLabel}`}
+          sub={`Closed trades · ${scopeLabel}${date === 'all' ? '' : ` · ${date}`}`}
           tone={data ? (totalPnl >= 0 ? 'pos' : 'neg') : ''}
         />
         <Stat label="Open positions" value={openCount} sub={scopeLabel} />
