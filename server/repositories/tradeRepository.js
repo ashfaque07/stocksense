@@ -5,7 +5,9 @@
 //     `trade:<tradeDate>:<symbol>` (Strategy 1) or
 //     `trade:<tradeDate>:<strategy>:<symbol>` (other strategies), which also gives the
 //     one-trade-per-stock-per-day-per-strategy guard via an atomic `onlyIfNew`
-//     write. Settings are `setting:<key>`.
+//     write. Settings are `setting:<key>`. After market close each finished day's
+//     trades are stored together in one blob `archive:<date>`, then that day's
+//     per-trade blobs are deleted.
 //   - Locally: a JSON map on disk (server/data/trades.json).
 //
 // Trade records keep the snake_case shape the UI and service already use.
@@ -87,7 +89,8 @@ async function backend() {
         const res = await eventual.setJSON(key, value, { onlyIfNew: true })
         return res && typeof res === 'object' ? res.modified !== false : true
       },
-      list: async (prefix) => (await read((s) => s.list({ prefix }))).blobs.map((b) => b.key)
+      list: async (prefix) => (await read((s) => s.list({ prefix }))).blobs.map((b) => b.key),
+      del: (key) => eventual.delete(key)
     }
   }
   return {
@@ -106,9 +109,18 @@ async function backend() {
         await writeLocal(map)
         return true
       }),
-    list: (prefix) => serial(async () => Object.keys(await readLocal()).filter((k) => k.startsWith(prefix)))
+    list: (prefix) => serial(async () => Object.keys(await readLocal()).filter((k) => k.startsWith(prefix))),
+    del: (key) =>
+      serial(async () => {
+        const map = await readLocal()
+        delete map[key]
+        await writeLocal(map)
+      })
   }
 }
+
+// One blob per trading day holding all of that day's trades (array).
+const ARCHIVE_PREFIX = 'archive:'
 
 // A trade id is its storage key.
 async function updateTrade(id, patch) {
@@ -232,8 +244,41 @@ export async function countTradesForDate(tradeDate, strategy) {
 
 export async function listTrades(limit = 200) {
   const kv = await backend()
-  const trades = await readTrades(kv, await kv.list(TRADE_PREFIX))
-  return trades.sort((a, b) => b.seq - a.seq).slice(0, limit)
+  const live = await readTrades(kv, await kv.list(TRADE_PREFIX))
+  let archived = []
+  if (IS_SERVERLESS) {
+    const days = await Promise.all((await kv.list(ARCHIVE_PREFIX)).map((k) => kv.get(k)))
+    archived = days.flat().filter(Boolean)
+  }
+  return [...live, ...archived].sort((a, b) => b.seq - a.seq).slice(0, limit)
+}
+
+// After market close: store each finished day's trades in one blob
+// (`archive:<date>`, an array of all that day's trades), then delete that day's
+// per-trade blobs. The day blob is written first so a failure never loses a trade.
+// Days with a PENDING/OPEN trade are left for the next run.
+// Serverless only; locally trades already live in one JSON file.
+export async function archiveFinishedTrades() {
+  if (!IS_SERVERLESS) return 0
+  const kv = await backend()
+  const byDate = new Map()
+  for (const key of await kv.list(TRADE_PREFIX)) {
+    const date = key.split(':')[1]
+    if (!byDate.has(date)) byDate.set(date, [])
+    byDate.get(date).push(key)
+  }
+  let moved = 0
+  for (const [date, keys] of byDate) {
+    const trades = await readTrades(kv, keys)
+    if (trades.some((t) => t.status === 'PENDING' || t.status === 'OPEN')) continue
+    const dayKey = `${ARCHIVE_PREFIX}${date}`
+    const existing = (await kv.get(dayKey)) || []
+    const ids = new Set(existing.map((t) => t.id))
+    await kv.set(dayKey, [...existing, ...trades.filter((t) => !ids.has(t.id))])
+    await Promise.all(keys.map((k) => kv.del(k)))
+    moved += keys.length
+  }
+  return moved
 }
 
 export async function getSetting(key) {

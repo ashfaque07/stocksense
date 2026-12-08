@@ -34,6 +34,7 @@ import {
   listOpenTrades,
   countTradesForDate,
   listTrades,
+  archiveFinishedTrades,
   getSetting,
   setSetting
 } from '../repositories/tradeRepository.js'
@@ -574,6 +575,12 @@ async function runCycleLocked() {
   }
 
   return { mode: AUTO_TRADE.live ? 'live' : 'paper', results }
+}
+
+// After market close: store all finished trades in the single archive blob and
+// delete the per-trade blobs.
+export async function archiveAfterClose() {
+  return { archived: await archiveFinishedTrades() }
 }
 
 export async function getTradeStatus() {
