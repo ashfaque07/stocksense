@@ -322,11 +322,12 @@ export async function enter(signal, tradeDate, strategy, selectedMode, cfg) {
   const mode = AUTO_TRADE.live && strategy.liveCapable && selectedMode === 'live' ? 'live' : 'paper'
   const instrumentKey = `NSE_EQ|${stock.isin}`
 
-  // Live buys only: size by the margin Upstox blocks per share, so a stock with 5x intraday
+  // Both modes size by the margin Upstox blocks per share, so paper results match live. A stock with 5x intraday
   // leverage buys about 5x the shares for the same cash (and a stock priced above the trade
   // price can still be bought when its margin per share fits). Never fewer than the plain
-  // quantity, never above maxLeverage x capital, and any failure keeps the plain quantity.
-  if (mode === 'live') {
+  // quantity, never above maxLeverage x capital, and any failure (including no token, which
+  // paper mode may not have) keeps the plain quantity.
+  {
     try {
       const token = await getAccessToken()
       const margin = token ? await getIntradayMarginPerShare(token, instrumentKey) : null
