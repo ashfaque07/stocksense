@@ -48,7 +48,9 @@ export const handler = async (event) => {
         ? 'token'
         : path.includes('/trade-mode')
           ? 'mode'
-          : path.includes('/trade-config')
+          : path.includes('/trade-alerts')
+            ? 'alerts'
+            : path.includes('/trade-config')
             ? 'config'
             : path.includes('/trade-credentials')
               ? 'credentials'

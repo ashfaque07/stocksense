@@ -14,6 +14,7 @@
 
 import { AUTO_TRADE, NSE_BASE, NSE_PATHS } from '../config/index.js'
 import { fetchNseJson } from './nseClient.js'
+import { getAlertSettings, sendEntryAlert } from './alertService.js'
 import { readTrending, loadHolidays, isMarketOpen, istMinutes, istHolidayKey } from './trendingService.js'
 import { STRATEGIES } from '../../src/strategies/index.js'
 import {
@@ -33,6 +34,8 @@ import {
   markExit,
   listOpenTrades,
   countTradesForDate,
+  claimTradeSlot,
+  releaseTradeSlot,
   listTrades,
   archiveFinishedTrades,
   getSetting,
@@ -361,15 +364,21 @@ export async function enter(signal, tradeDate, strategy, selectedMode, cfg) {
   }
   if (!id) return { symbol: stock.symbol, action: 'skip', reason: 'already traded today' }
 
-  // Overlapping runs can pass the pre-loop limit check together; re-check now that this
-  // trade is reserved and release it if the strategy went over its daily limit.
+  // Overlapping runs can pass the pre-loop limit check together, so claim an atomic daily slot
+  // now that the trade is reserved; with none left, release the trade.
+  let slotKey = null
   try {
-    if ((await countTradesForDate(tradeDate, strategy.id)) > cfg.maxPositions) {
-      await markEntry(id, { status: 'REJECTED', error: 'Daily trade limit reached' })
-      return { symbol: stock.symbol, action: 'skip', reason: 'daily limit reached' }
-    }
+    slotKey = await claimTradeSlot(tradeDate, strategy.id, cfg.maxPositions)
   } catch (err) {
-    console.error(`[trade] limit re-check failed for ${stock.symbol}:`, err?.message)
+    console.error(`[trade] slot claim failed for ${stock.symbol}:`, err?.message)
+  }
+  if (!slotKey) {
+    try {
+      await markEntry(id, { status: 'REJECTED', error: 'Daily trade limit reached' })
+    } catch (markErr) {
+      console.error(`[trade] could not mark ${stock.symbol} rejected:`, markErr?.message)
+    }
+    return { symbol: stock.symbol, action: 'skip', reason: 'daily limit reached' }
   }
 
   try {
@@ -406,6 +415,16 @@ export async function enter(signal, tradeDate, strategy, selectedMode, cfg) {
       error: note,
       ...protect
     })
+    await sendEntryAlert({
+      symbol: stock.symbol,
+      strategyId: strategy.id,
+      strategyName: strategy.name,
+      mode,
+      qty: filledQty,
+      entry: fillPrice,
+      target: cappedTarget(fillPrice, stock.upperCircuit, cfg.targetPercent),
+      stopLoss: round2(fillPrice * (1 - cfg.stopLossPercent / 100))
+    })
     return { symbol: stock.symbol, action: 'entered', mode, qty: filledQty, price: fillPrice }
   } catch (err) {
     console.error(`[trade] entry failed for ${stock.symbol}:`, err?.message)
@@ -414,6 +433,7 @@ export async function enter(signal, tradeDate, strategy, selectedMode, cfg) {
     } catch (markErr) {
       console.error(`[trade] could not mark ${stock.symbol} rejected:`, markErr?.message)
     }
+    await releaseTradeSlot(slotKey).catch(() => {})
     return { symbol: stock.symbol, action: 'error', error: err?.message }
   }
 }
@@ -606,6 +626,7 @@ export async function getTradeStatus() {
     mode: AUTO_TRADE.live ? 'live' : 'paper',
     liveEnabled: AUTO_TRADE.live,
     strategyModes: await getStrategyModes(),
+    alerts: await getAlertSettings(),
     enabled: AUTO_TRADE.enabled,
     config: {
       ...(await getTradeConfig()),

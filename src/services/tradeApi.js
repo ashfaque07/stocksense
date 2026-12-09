@@ -21,6 +21,9 @@ export const saveUpstoxToken = (adminKey, token) =>
 export const saveStrategyMode = (adminKey, strategy, mode) =>
   call('/api/trade-mode', adminKey, { method: 'POST', body: JSON.stringify({ strategy, mode }) })
 
+export const saveAlertSettings = (adminKey, patch) =>
+  call('/api/trade-alerts', adminKey, { method: 'POST', body: JSON.stringify(patch) })
+
 export const saveTradeConfig = (adminKey, config) =>
   call('/api/trade-config', adminKey, { method: 'POST', body: JSON.stringify(config) })
 

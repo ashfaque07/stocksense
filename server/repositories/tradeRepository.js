@@ -242,6 +242,26 @@ export async function countTradesForDate(tradeDate, strategy) {
   ).length
 }
 
+// Atomic daily-limit slots: one small key per strategy per day per slot number. A run must claim
+// a slot before entering, so concurrent runs cannot exceed `max` even when `list` lags behind
+// writes. The claim is verified by reading back its unique token. Returns the slot key or null.
+export async function claimTradeSlot(tradeDate, strategy, max) {
+  const kv = await backend()
+  const token = Math.random().toString(36).slice(2) + Date.now().toString(36)
+  for (let n = 1; n <= max; n++) {
+    const key = `${SETTING_PREFIX}slot:${tradeDate}:${strategy || LEGACY_STRATEGY}:${n}`
+    if (!(await kv.setIfNew(key, { token }))) continue
+    if ((await kv.get(key))?.token === token) return key
+  }
+  return null
+}
+
+export async function releaseTradeSlot(key) {
+  if (!key) return
+  const kv = await backend()
+  await kv.del(key)
+}
+
 export async function listTrades(limit = 200) {
   const kv = await backend()
   const live = await readTrades(kv, await kv.list(TRADE_PREFIX))

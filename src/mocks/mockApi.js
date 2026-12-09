@@ -221,6 +221,7 @@ function route(url, init) {
     case '/api/trade-token': return json({ ok: true })
     case '/api/trade-credentials': return json({ upstoxCredentials: { apiKey: true, pin: true, totpSecret: true } })
     case '/api/trade-mode': return json({ strategyModes: { strategy1: 'paper', strategy2: 'paper', strategy3: 'paper' } })
+    case '/api/trade-alerts': return json({ alerts: { configured: true, enabled: true, strategies: { strategy1: true, strategy2: true, strategy3: true } } })
     case '/api/trade-config': {
       let body = {}
       try { body = JSON.parse(init?.body || '{}') } catch { /* ignore */ }

@@ -234,6 +234,12 @@ const envNum = (name, fallback) => {
   return Number.isFinite(n) && process.env[name] !== '' && process.env[name] !== undefined ? n : fallback
 }
 
+// Telegram alerts for entered trades (bot token and channel id come from the environment).
+export const TELEGRAM = {
+  botToken: process.env.TELEGRAM_BOT_TOKEN || '',
+  chatId: process.env.STOCKSSENSE_CHANNEL_ID || ''
+}
+
 export const AUTO_TRADE = {
   enabled: process.env.AUTO_TRADE_ENABLED === 'true',
   live: process.env.AUTO_TRADE_MODE === 'live',

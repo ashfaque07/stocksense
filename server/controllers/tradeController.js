@@ -7,6 +7,7 @@
 import { timingSafeEqual } from 'node:crypto'
 import { AUTO_TRADE } from '../config/index.js'
 import { getTradeStatus, runCycle, saveAccessToken, setStrategyMode, setTradeConfig } from '../services/tradeService.js'
+import { setAlertSettings } from '../services/alertService.js'
 import { getUpstoxCredentialStatus, setUpstoxCredentials } from '../services/upstoxAuthService.js'
 
 function authorized(provided) {
@@ -15,7 +16,7 @@ function authorized(provided) {
   return expected.length > 0 && expected.length === given.length && timingSafeEqual(expected, given)
 }
 
-// kind: 'status' | 'run' | 'token' | 'mode' | 'config' | 'credentials'
+// kind: 'status' | 'run' | 'token' | 'mode' | 'config' | 'credentials' | 'alerts'
 export async function handleTradeRequest(kind, { method, adminKey, body }) {
   if (!AUTO_TRADE.adminKey) {
     return { status: 503, body: { error: 'Set TRADE_ADMIN_KEY to use trading endpoints.' } }
@@ -32,6 +33,9 @@ export async function handleTradeRequest(kind, { method, adminKey, body }) {
     if (kind === 'mode') {
       const strategyModes = await setStrategyMode(String(body?.strategy || ''), String(body?.mode || ''))
       return { status: 200, body: { strategyModes } }
+    }
+    if (kind === 'alerts') {
+      return { status: 200, body: { alerts: await setAlertSettings(body) } }
     }
     if (kind === 'config') {
       return { status: 200, body: { config: await setTradeConfig(body) } }

@@ -7,11 +7,13 @@
   border: 1px solid var(--border-primary); border-radius: var(--radius-sm);
   background: var(--bg-secondary); color: var(--text-secondary);
   font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-semibold);
-  cursor: pointer; white-space: nowrap;
+  cursor: pointer; white-space: nowrap; -webkit-tap-highlight-color: transparent;
   transition: background var(--transition), border-color var(--transition), color var(--transition);
 }
-.chip:hover, .trend-tab:hover, .trend-refresh:hover:not(:disabled) {
-  border-color: var(--accent-primary); color: var(--text-primary);
+@media (hover: hover) {
+  .chip:hover, .trend-tab:hover, .trend-refresh:hover:not(:disabled) {
+    border-color: var(--accent-primary); color: var(--text-primary);
+  }
 }
 .chip:focus-visible, .trend-tab:focus-visible, .trend-refresh:focus-visible,
 .trend-ai-btn:focus-visible, .analyze:focus-visible, .stock-btn:focus-visible {
@@ -192,6 +194,7 @@
 .trending-tabs { flex: 0 0 auto; padding: 3px; gap: 0; border: 1px solid var(--border-primary); border-radius: var(--radius-pill); background: var(--bg-card); }
 .trending-tabs .trend-tab { border-color: transparent; background: transparent; min-height: 40px; padding: 0 var(--space-5); }
 .trending-tabs .trend-tab.active { background: var(--accent-primary); color: #fff; box-shadow: 0 6px 16px -8px var(--accent-primary); }
+@media (max-width: 767px) { .trending-tabs .trend-tab.active { box-shadow: none; } }
 .trending-head .trending-meta { flex: 1 1 auto; justify-content: flex-start; padding-left: var(--space-4); margin-left: var(--space-1); border-left: 1px solid var(--border-primary); gap: var(--space-3); }
 .trending-head .trending-times { flex-wrap: nowrap; gap: 0; }
 .trending-head .trending-time { font-size: var(--fs-sm); color: var(--text-secondary); white-space: nowrap; }

@@ -27,10 +27,11 @@ const FILTERS = [
 
 function StatusBadge({ trade }) {
   const cls = trade.status.toLowerCase()
+  const suffix = { STOP_LOSS: 'SL', SQUAREOFF: 'SQ', TARGET: 'TGT' }[trade.exit_reason]
+  const label = trade.status === 'CLOSED' && suffix ? `CLOSED-${suffix}` : trade.status
   return (
     <span className="at-status">
-      <span className={`at-badge at-badge-${cls}`}>{trade.status}</span>
-      {trade.exit_reason && <small>{trade.exit_reason.replace('_', ' ').toLowerCase()}</small>}
+      <span className={`at-badge at-badge-${cls}`}>{label}</span>
     </span>
   )
 }
@@ -436,10 +437,12 @@ export default function AutoTrading() {
                 {STRATEGY_BY_ID[strategyOf(t)] && (
                   <span className="at-strat-tag">{STRATEGY_BY_ID[strategyOf(t)].name}</span>
                 )}
-                <StageBadge signal={t.signal} />
+              </div>
+              <div className="at-trade-head-row">
                 {t.pnl != null && (
                   <strong className={`at-trade-pnl ${Number(t.pnl) >= 0 ? 'pos' : 'neg'}`}>{signed(t.pnl)}</strong>
                 )}
+                <StageBadge signal={t.signal} />
               </div>
               <dl className="at-trade-grid">
                 <div>
@@ -463,11 +466,10 @@ export default function AutoTrading() {
                   <dd>{fmtTime(t.entry_time)}</dd>
                 </div>
                 <div>
-                  <dt>{t.exit_time ? 'Out' : 'P&L'}</dt>
+                  <dt>Out</dt>
                   <dd>{t.exit_time ? fmtTime(t.exit_time) : '—'}</dd>
                 </div>
               </dl>
-              {t.exit_reason && <p className="at-trade-note">{t.exit_reason.replace('_', ' ').toLowerCase()}</p>}
             </article>
           ))}
         </div>

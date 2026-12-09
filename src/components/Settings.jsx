@@ -1,7 +1,7 @@
 // Settings: admin key, Upstox access token, trade limits, and the Off / Paper / Live choice for each strategy.
 
 import { useCallback, useEffect, useState } from 'react'
-import { fetchTrades, saveUpstoxToken, saveUpstoxCredentials, saveStrategyMode, saveTradeConfig } from '../services/tradeApi.js'
+import { fetchTrades, saveUpstoxToken, saveUpstoxCredentials, saveStrategyMode, saveTradeConfig, saveAlertSettings } from '../services/tradeApi.js'
 import { isMockEnabled } from '../mocks/flag.js'
 import { STRATEGIES } from '../strategies/index.js'
 import { ICONS } from '../constants/ui.js'
@@ -140,6 +140,24 @@ export default function Settings() {
   }
 
   const liveEnabled = !!status?.liveEnabled
+  const alerts = status?.alerts
+
+  // Applies a patch to the alert settings; rolls back if the server rejects it.
+  const changeAlerts = async (patch, okText) => {
+    const previous = status?.alerts
+    setStatus((s) => ({
+      ...s,
+      alerts: { ...s?.alerts, ...patch, strategies: { ...s?.alerts?.strategies, ...patch.strategies } }
+    }))
+    try {
+      const out = await saveAlertSettings(adminKey, patch)
+      setStatus((s) => ({ ...s, alerts: out.alerts }))
+      notify(okText)
+    } catch (err) {
+      setStatus((s) => ({ ...s, alerts: previous }))
+      notify(err.message, 'error')
+    }
+  }
   // Verified only while the key in the box is the one the server accepted.
   const verified = !!status && !loadError && keyDraft === adminKey
   // Controls unlock only once the server has accepted the key in the box (demo mode excepted).
@@ -277,6 +295,47 @@ export default function Settings() {
             {!liveEnabled && ' Live is unavailable until AUTO_TRADE_MODE=live is set on the server.'}
           </span>
         </p>
+      </div>
+      <div className="at-card">
+        <h3 className="set-card-title">
+          <span aria-hidden="true">{ICONS.info}</span> Telegram alerts
+        </h3>
+        <p className="set-sub">Posts symbol, entry, target and stop loss to the channel when a trade is entered.</p>
+        <ul className="set-list">
+          <li className="set-row">
+            <div className="set-row-info">
+              <b>All alerts</b>
+              <small>{alerts?.configured === false ? 'Set TELEGRAM_BOT_TOKEN and STOCKSSENSE_CHANNEL_ID on the server.' : 'Master switch'}</small>
+            </div>
+            <SegmentedControl
+              id="alerts-enabled"
+              label="Telegram alerts"
+              options={[
+                { value: 'off', label: 'Off', disabled: !unlocked || !alerts },
+                { value: 'on', label: 'On', disabled: !unlocked || !alerts }
+              ]}
+              value={alerts?.enabled === false ? 'off' : 'on'}
+              onChange={(v) => changeAlerts({ enabled: v === 'on' }, `Alerts turned ${v}.`)}
+            />
+          </li>
+          {STRATEGIES.filter((s) => !s.pending).map((s) => (
+            <li key={s.id} className="set-row">
+              <div className="set-row-info">
+                <b>{s.name}</b>
+              </div>
+              <SegmentedControl
+                id={`alerts-${s.id}`}
+                label={`${s.name} alerts`}
+                options={[
+                  { value: 'off', label: 'Off', disabled: !unlocked || !alerts || alerts.enabled === false },
+                  { value: 'on', label: 'On', disabled: !unlocked || !alerts || alerts.enabled === false }
+                ]}
+                value={alerts?.strategies?.[s.id] === false ? 'off' : 'on'}
+                onChange={(v) => changeAlerts({ strategies: { [s.id]: v === 'on' } }, `${s.name} alerts turned ${v}.`)}
+              />
+            </li>
+          ))}
+        </ul>
       </div>
       <div className="at-card">
         <h3 className="set-card-title">
