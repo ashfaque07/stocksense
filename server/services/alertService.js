@@ -72,6 +72,18 @@ async function sendTelegram(text) {
   if (!res.ok) throw new Error(`Telegram responded ${res.status}`)
 }
 
+// TEMPORARY: sends a marked test message and reports failures to the caller.
+export async function sendTestAlert() {
+  const fail = (message) => Object.assign(new Error(message), { status: 400 })
+  if (!isTelegramConfigured()) throw fail('Telegram token or channel id is not set on the server.')
+  try {
+    await sendTelegram('TEST ALERT from StockSense. No trade was made.')
+  } catch (err) {
+    console.error('[alerts] test alert failed:', err?.message)
+    throw Object.assign(new Error(`Test alert failed: ${err?.message}`), { status: 502 })
+  }
+}
+
 // Call after a trade is entered. Never throws.
 export async function sendEntryAlert(alert) {
   try {

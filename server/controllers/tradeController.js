@@ -7,7 +7,7 @@
 import { timingSafeEqual } from 'node:crypto'
 import { AUTO_TRADE } from '../config/index.js'
 import { getTradeStatus, runCycle, saveAccessToken, setStrategyMode, setTradeConfig } from '../services/tradeService.js'
-import { setAlertSettings } from '../services/alertService.js'
+import { setAlertSettings, sendTestAlert } from '../services/alertService.js'
 import { getUpstoxCredentialStatus, setUpstoxCredentials } from '../services/upstoxAuthService.js'
 
 function authorized(provided) {
@@ -35,6 +35,10 @@ export async function handleTradeRequest(kind, { method, adminKey, body }) {
       return { status: 200, body: { strategyModes } }
     }
     if (kind === 'alerts') {
+      if (body?.test === true) {
+        await sendTestAlert()
+        return { status: 200, body: { sent: true } }
+      }
       return { status: 200, body: { alerts: await setAlertSettings(body) } }
     }
     if (kind === 'config') {

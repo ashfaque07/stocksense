@@ -336,6 +336,16 @@ export default function Settings() {
             </li>
           ))}
         </ul>
+        {/* TEMPORARY: remove once alerts are verified */}
+        <div className="set-actions">
+          <button
+            className="at-btn"
+            disabled={busy || !unlocked}
+            onClick={() => act(() => saveAlertSettings(adminKey, { test: true }), 'Test alert sent.')}
+          >
+            Send test alert
+          </button>
+        </div>
       </div>
       <div className="at-card">
         <h3 className="set-card-title">
