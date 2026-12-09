@@ -69,7 +69,10 @@ async function sendTelegram(text) {
     body: JSON.stringify({ chat_id: TELEGRAM.chatId, text }),
     signal: AbortSignal.timeout(SEND_TIMEOUT_MS)
   })
-  if (!res.ok) throw new Error(`Telegram responded ${res.status}`)
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}))
+    throw new Error(`Telegram responded ${res.status}${data?.description ? `: ${data.description}` : ''}`)
+  }
 }
 
 // TEMPORARY: sends a marked test message and reports failures to the caller.
