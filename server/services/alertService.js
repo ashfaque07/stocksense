@@ -53,11 +53,11 @@ const price = (n) => Number(n).toFixed(2)
 
 function buildEntryMessage({ symbol, strategyName, mode, entry, target, stopLoss, qty }) {
   return [
-    `${mode === 'live' ? 'LIVE' : 'PAPER'} BUY: ${symbol}`,
+    `🟢 ${mode === 'live' ? 'LIVE' : 'PAPER'} BUY: ${symbol}`,
     `Strategy: ${strategyName}`,
-    `Entry: ${price(entry)}`,
-    `Target: ${price(target)}`,
-    `Stop loss: ${price(stopLoss)}`,
+    `💰 Entry: ${price(entry)}`,
+    `🎯 Target: ${price(target)}`,
+    `🛑 Stop loss: ${price(stopLoss)}`,
     `Qty: ${qty}`
   ].join('\n')
 }
@@ -72,18 +72,6 @@ async function sendTelegram(text) {
   if (!res.ok) {
     const data = await res.json().catch(() => ({}))
     throw new Error(`Telegram responded ${res.status}${data?.description ? `: ${data.description}` : ''}`)
-  }
-}
-
-// TEMPORARY: sends a marked test message and reports failures to the caller.
-export async function sendTestAlert() {
-  const fail = (message) => Object.assign(new Error(message), { status: 400 })
-  if (!isTelegramConfigured()) throw fail('Telegram token or channel id is not set on the server.')
-  try {
-    await sendTelegram('TEST ALERT from StockSense. No trade was made.')
-  } catch (err) {
-    console.error('[alerts] test alert failed:', err?.message)
-    throw Object.assign(new Error(`Test alert failed: ${err?.message}`), { status: 502 })
   }
 }
 
