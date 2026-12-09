@@ -305,7 +305,7 @@ export default function Settings() {
           <li className="set-row">
             <div className="set-row-info">
               <b>All alerts</b>
-              <small>{alerts?.configured === false ? 'Set TELEGRAM_BOT_TOKEN and STOCKSSENSE_CHANNEL_ID on the server.' : 'Master switch'}</small>
+              <small>{alerts?.configured === false ? 'Set TELEGRAM_BOT_TOKEN and STOCKSENSE_CHANNEL_ID on the server.' : 'Master switch'}</small>
             </div>
             <SegmentedControl
               id="alerts-enabled"
