@@ -13,6 +13,7 @@ import {
   AUTO_TRADE,
   IST_OFFSET_MIN,
   MARKET_OPEN_MIN,
+  TRENDING_START_MIN,
   MARKET_CLOSE_MIN,
   NSE_BASE,
   NSE_PATHS
@@ -263,6 +264,22 @@ async function recordDailyReport(stocks, { onlyIfMissing = false } = {}) {
 // `createdAt` marks the 09:00 IST day start.
 export async function refreshTrending(rawType = 'gainers') {
   const type = NSE_INDEX[rawType] ? rawType : 'gainers'
+
+  // Outside 09:00-15:30 IST on a trading day, never fetch or reset: serve the stored snapshot.
+  const mins = istMinutes()
+  if (!isTradingDay() || mins < TRENDING_START_MIN || mins > MARKET_CLOSE_MIN) {
+    const cached = await readSnapshot(type)
+    return {
+      source: 'cache',
+      marketOpen: false,
+      type,
+      dayStartedAt: cached?.dayStartedAt || null,
+      updatedAt: cached?.updatedAt || null,
+      timestamp: cached?.timestamp || null,
+      count: cached?.stocks?.length || 0,
+      stocks: cached?.stocks || []
+    }
+  }
 
   const live = await getTrendingStocks(type)
   const prev = await readSnapshot(type)

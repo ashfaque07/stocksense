@@ -17,6 +17,8 @@ import { connectLambda } from '@netlify/blobs'
 import { refreshTrending, loadHolidays } from '../../server/services/trendingService.js'
 
 export const handler = schedule('*/5 3-10 * * 1-5', async (event) => {
+  // 03:00-03:25 UTC (08:30-08:55 IST) fires are no-ops: refreshTrending()
+  // skips the fetch until 09:00 IST.
   // Legacy (v1) functions don't auto-configure Netlify Blobs; wire it in so the
   // snapshot persists durably instead of falling back to ephemeral /tmp.
   connectLambda(event)
