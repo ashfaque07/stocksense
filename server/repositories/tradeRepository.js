@@ -123,11 +123,21 @@ async function backend() {
 const ARCHIVE_PREFIX = 'archive:'
 
 // A trade id is its storage key.
+// Trades reserved by this process. Blobs reads can be stale right after a write on serverless, so
+// updates fall back to this copy instead of failing with "Trade not found".
+const reserved = new Map()
+
+async function loadTrade(kv, id) {
+  return (await kv.get(id)) ?? reserved.get(id) ?? null
+}
+
 async function updateTrade(id, patch) {
   const kv = await backend()
-  const trade = await kv.get(id)
+  const trade = await loadTrade(kv, id)
   if (!trade) throw new Error(`Trade not found: ${id}`)
-  await kv.set(id, { ...trade, ...patch })
+  const next = { ...trade, ...patch }
+  await kv.set(id, next)
+  if (reserved.has(id)) reserved.set(id, next)
 }
 
 async function readTrades(kv, keys) {
@@ -139,7 +149,7 @@ async function readTrades(kv, keys) {
 export async function reserveTrade(t) {
   const kv = await backend()
   const id = tradeKey(t.tradeDate, t.symbol, t.strategy)
-  const created = await kv.setIfNew(id, {
+  const record = {
     id,
     seq: Date.now(),
     trade_date: t.tradeDate,
@@ -161,15 +171,17 @@ export async function reserveTrade(t) {
     pnl: null,
     signal: t.signal ?? null,
     error: null
-  })
+  }
+  const created = await kv.setIfNew(id, record)
+  if (created) reserved.set(id, record)
   return created ? id : null
 }
 
 export async function markEntry(id, { status, entryOrderId, entryPrice, qty, error, slOrderId, targetOrderId }) {
   const kv = await backend()
-  const trade = await kv.get(id)
+  const trade = await loadTrade(kv, id)
   if (!trade) throw new Error(`Trade not found: ${id}`)
-  await kv.set(id, {
+  const next = {
     ...trade,
     status,
     entry_order_id: entryOrderId ?? null,
@@ -178,7 +190,9 @@ export async function markEntry(id, { status, entryOrderId, entryPrice, qty, err
     sl_order_id: slOrderId ?? trade.sl_order_id ?? null,
     target_order_id: targetOrderId ?? trade.target_order_id ?? null,
     error: error ?? null
-  })
+  }
+  await kv.set(id, next)
+  reserved.set(id, next)
 }
 
 // Broker-side stop-loss / target order ids (null clears one).
@@ -251,7 +265,9 @@ export async function claimTradeSlot(tradeDate, strategy, max) {
   for (let n = 1; n <= max; n++) {
     const key = `${SETTING_PREFIX}slot:${tradeDate}:${strategy || LEGACY_STRATEGY}:${n}`
     if (!(await kv.setIfNew(key, { token }))) continue
-    if ((await kv.get(key))?.token === token) return key
+    // A stale (null) read right after our write is not a lost claim; only another token is.
+    const seen = await kv.get(key)
+    if (!seen || seen.token === token) return key
   }
   return null
 }
