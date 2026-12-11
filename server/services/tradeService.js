@@ -513,15 +513,11 @@ export async function runCycle() {
   }
 }
 
-// TEMP-TEST: remove. Bypasses market-hours gating so "Scan & trade now" runs the full entry path
-// (paper mode, no Upstox orders) and fires the Telegram alert.
-const TEMP_FORCE_TEST = true
-
 async function runCycleLocked() {
   await loadHolidays()
-  if (!TEMP_FORCE_TEST && !isMarketOpen()) return { skipped: 'market closed', results: [] }
+  if (!isMarketOpen()) return { skipped: 'market closed', results: [] }
 
-  const mins = TEMP_FORCE_TEST ? AUTO_TRADE.entryStartMin : istMinutes()
+  const mins = istMinutes()
   // No positions can exist before entries start, and all are squared off at
   // squareOffMin (a grace window retries failed exits). Skip the database outside.
   if (mins < AUTO_TRADE.entryStartMin || mins > AUTO_TRADE.squareOffMin + 10) {
