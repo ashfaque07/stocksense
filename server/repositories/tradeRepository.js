@@ -298,6 +298,11 @@ export async function archiveFinishedTrades() {
     await Promise.all(keys.map((k) => kv.del(k)))
     moved += keys.length
   }
+  // Daily-limit slot keys are only needed on their own trading day.
+  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' })
+  const slotPrefix = `${SETTING_PREFIX}slot:`
+  const staleSlots = (await kv.list(slotPrefix)).filter((k) => k.slice(slotPrefix.length, slotPrefix.length + 10) < today)
+  await Promise.all(staleSlots.map((k) => kv.del(k)))
   return moved
 }
 

@@ -78,10 +78,17 @@ async function sendTelegram(text) {
 // Call after a trade is entered. Never throws.
 export async function sendEntryAlert(alert) {
   try {
-    if (!isTelegramConfigured()) return
+    if (!isTelegramConfigured()) {
+      console.log(`[alerts] skipped ${alert?.symbol}: Telegram token or channel id not set`)
+      return
+    }
     const settings = await getAlertSettings()
-    if (!settings.enabled || !settings.strategies[alert.strategyId]) return
+    if (!settings.enabled || !settings.strategies[alert.strategyId]) {
+      console.log(`[alerts] skipped ${alert?.symbol}: alerts off for ${alert?.strategyId}`)
+      return
+    }
     await sendTelegram(buildEntryMessage(alert))
+    console.log(`[alerts] sent ${alert?.symbol} (${alert?.strategyId})`)
   } catch (err) {
     // Do not log the error object: it could carry the bot token in the request URL.
     console.error(`[alerts] could not send alert for ${alert?.symbol}:`, err?.message)
