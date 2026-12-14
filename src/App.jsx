@@ -23,12 +23,6 @@ import { useState, useEffect } from 'react'
 const DEFAULT_VIEW = 'trending'
 
 export default function App() {
-  const { ipos, source, loading, error, filter, setFilter, search, setSearch, filtered, counts } = useIpos()
-  const { analysis, analyzing, streaming, analyze, close } = useAnalysis()
-  const stockAnalysis = useStockAnalysis()
-  const sectorRotation = useSectorRotation()
-  const { theme, toggle } = useTheme()
-  const [navOpen, setNavOpen] = useState(false)
   const [view, setView] = useState(() => {
     try {
       return localStorage.getItem('view') || DEFAULT_VIEW
@@ -36,6 +30,13 @@ export default function App() {
       return DEFAULT_VIEW
     }
   })
+  const isIpoView = !['stocks', 'sectors', 'trending', 'intraday', 'trading', 'results', 'report', 'guide', 'settings'].includes(view)
+  const { ipos, source, loading, error, filter, setFilter, search, setSearch, filtered, counts } = useIpos(isIpoView)
+  const { analysis, analyzing, streaming, analyze, close } = useAnalysis()
+  const stockAnalysis = useStockAnalysis()
+  const sectorRotation = useSectorRotation()
+  const { theme, toggle } = useTheme()
+  const [navOpen, setNavOpen] = useState(false)
 
   useEffect(() => {
     try {

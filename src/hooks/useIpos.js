@@ -1,6 +1,6 @@
 // Data hook: loads IPOs from the proxy and exposes derived/filtered state.
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { fetchIpos } from '../services/ipoApi.js'
 import { FILTERS } from '../constants/ui.js'
 
@@ -18,13 +18,14 @@ function matchesFilter(ipo, filter) {
   )
 }
 
-export function useIpos() {
+export function useIpos(enabled = true) {
   const [ipos, setIpos] = useState([])
   const [source, setSource] = useState('')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [filter, setFilter] = useState('Closing Today')
   const [search, setSearch] = useState('')
+  const loaded = useRef(false)
 
   async function load() {
     setLoading(true)
@@ -42,8 +43,11 @@ export function useIpos() {
   }
 
   useEffect(() => {
-    load()
-  }, [])
+    if (enabled && !loaded.current) {
+      loaded.current = true
+      load()
+    }
+  }, [enabled])
 
   const filtered = useMemo(() => {
     return ipos.filter((ipo) => {
