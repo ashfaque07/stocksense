@@ -26,17 +26,17 @@ Trades go: NSE data -> app -> VM relay (static IP) -> Upstox.
 ## 2. Entry criteria (all must be true)
 
 A stock is bought only when **every** condition below holds
-(`findSignals()` and `enter()` in `server/services/tradeService.js`):
+(each strategy's `pick()` in `src/strategies/` and `enter()` in `server/services/tradeService.js`):
 
 | # | Condition | Where |
 |---|---|---|
-| 1 | Today's trending **gainers** snapshot exists (a snapshot from a previous day is ignored) | `findSignals` |
+| 1 | Today's trending **gainers** snapshot exists (a snapshot from a previous day is ignored) | `loadCandidates` |
 | 2 | Stock is **AI recommended** (`aiRecommended = true`) | `trendingService.js` |
-| 3 | Stock is **not stale** (it is still in NSE's current gainers list) | `findSignals` |
-| 4 | Stock has an **ISIN** (needed to build the Upstox instrument key `NSE_EQ|<ISIN>`) | `findSignals` |
-| 4b | Stock is in the regular **`EQ` series** (BE/BZ/SM etc. cannot be traded intraday) | `findSignals` |
-| 5 | Screener **stage** is in `AUTO_TRADE_STAGES` (default `IMMINENT,COILING`) | `findSignals` |
-| 6 | Stock has **not hit its upper circuit today** (`uc` not set) | `findSignals` |
+| 3 | Stock is **not stale** (it is still in NSE's current gainers list) | `pick()` |
+| 4 | Stock has an **ISIN** (needed to build the Upstox instrument key `NSE_EQ|<ISIN>`) | `pick()` |
+| 4b | Stock is in the regular **`EQ` series** (BE/BZ/SM etc. cannot be traded intraday) | `pick()` |
+| 5 | Screener **stage** is in `AUTO_TRADE_STAGES` (default `IMMINENT,COILING`) | `pick()` |
+| 6 | Stock has **not hit its upper circuit today** (`uc` not set) | `pick()` |
 | 7 | Live price is **below the upper circuit** | `enter` |
 | 8 | A last price is available from NSE | `enter` |
 | 9 | `floor(AUTO_TRADE_CAPITAL / price) >= 1` (you can afford at least 1 share) | `enter` |

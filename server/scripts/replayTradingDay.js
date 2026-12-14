@@ -6,9 +6,12 @@
 //   node server/scripts/replayTradingDay.js --file=... --summary   (only entries, exits, totals, checks)
 //   node server/scripts/replayTradingDay.js --file=... --only=1,2,3   (leave the other strategies out)
 //
-// Input: the Report JSON export (an array of stock records, each with a `history` of
-// { time, percentChange, ltp, vwap, turnover } snapshots). Options: --date (default: the latest
-// date in the file), --pace=MS (delay per simulated minute, default 0 = instant).
+// Input: the Report JSON export (an array of stock records) or a trending snapshot ({ stocks: [...] }),
+// each stock with a `history` of
+// { time, percentChange, ltp, vwap, turnover } snapshots. Options: --date (default: the latest
+// date in the file), --pace=MS (delay per simulated minute, default 0 = instant; --pace=1000 runs
+// one simulated minute per real second), --lag=MIN (production writes each refresh's snapshot only
+// after the slow AI call, so cycles see a refresh a few minutes after its timestamp; default 0).
 //
 // What is real: runCycle(), the strategies, the trade repository, entry window, per-strategy
 // limits, stop/target/square-off, and the recorded ltp / vwap / turnover / AI-pick times.
@@ -35,6 +38,7 @@ if (!args.file) {
   process.exit(2)
 }
 const PACE = Number(args.pace) || 0
+const LAG_MS = (Number(args.lag) || 0) * 60000
 
 // ---------- safety: paper mode, local files only ----------
 const SERVERLESS_VARS = ['NETLIFY', 'LAMBDA_TASK_ROOT', 'AWS_LAMBDA_FUNCTION_NAME', 'AWS_EXECUTION_ENV']
@@ -69,9 +73,18 @@ rmSync(join(DATA_DIR, 'trending.json'), { force: true })
 rmSync(join(DATA_DIR, 'trades.json'), { force: true })
 
 // ---------- load the recorded day ----------
-const all = JSON.parse(readFileSync(args.file, 'utf8'))
-if (!Array.isArray(all)) {
-  console.error('Expected the file to contain an array of stock records.')
+const raw = JSON.parse(readFileSync(args.file, 'utf8').replace(/^\uFEFF/, ''))
+// Accepts the Report export (an array of records with a `date`) or a trending snapshot
+// ({ stocks: [...] } as served by /api/trending); a snapshot row has no `date`, so it is
+// taken from the stock's first history time (IST).
+const istDay = (iso) => new Date(Date.parse(iso) + 5.5 * 3600e3).toISOString().slice(0, 10)
+const all = Array.isArray(raw)
+  ? raw
+  : Array.isArray(raw?.stocks)
+    ? raw.stocks.map((r) => ({ ...r, date: r.date || istDay(r.history?.[0]?.time || r.createdAt) }))
+    : null
+if (!all) {
+  console.error('Expected the file to contain an array of stock records or a trending snapshot with a `stocks` array.')
   process.exit(2)
 }
 const RealDate = Date
@@ -166,7 +179,22 @@ const countAt = (s, now) => {
 }
 const dayStartedAt = new RealDate(Math.min(...stocks.map((s) => s.history[0].t))).toISOString()
 
-function rowFor(s, n, now) {
+// A refresh stamps every stock it returns with one shared time. A stock whose last history point is
+// older than the latest refresh was missing from that refresh, so production flags it `stale` and no
+// strategy may buy it. Times shared by fewer than two stocks are not treated as refreshes.
+const timeCount = new Map()
+for (const s of stocks) for (const h of s.history) timeCount.set(h.t, (timeCount.get(h.t) || 0) + 1)
+const refreshTimes = [...timeCount].filter(([, c]) => c >= 2).map(([t]) => t).sort((a, b) => a - b)
+const latestRefresh = (now) => {
+  let latest = null
+  for (const t of refreshTimes) {
+    if (t > now) break
+    latest = t
+  }
+  return latest
+}
+
+function rowFor(s, n, now, latest) {
   const hist = s.history.slice(0, n)
   const last = hist[n - 1]
   let hi = s.open
@@ -197,7 +225,7 @@ function rowFor(s, n, now) {
     marketCap: s.marketCap,
     createdAt: hist[0].time,
     modifiedAt: last.time,
-    stale: false,
+    stale: latest != null && last.t < latest,
     aiRecommended: flagged,
     aiRecommendedAt: flagged ? new RealDate(s.aiAt).toISOString() : null,
     history: hist.map(({ t, ...h }) => h)
@@ -264,12 +292,15 @@ for (let m = 0; m <= 385; m++) {
   simNow = simAt(m) + 10000 // a few seconds into each minute, after the minute's refresh
   if (m === 15) log(simNow, '--- entry window opens (09:30) ---')
 
-  if (stocks.some((s) => countAt(s, simNow) !== s.applied)) {
+  // What production's cycle can read: refreshes written up to LAG_MS ago.
+  const seen = simNow - LAG_MS
+  if (stocks.some((s) => countAt(s, seen) !== s.applied)) {
     const rows = []
+    const latest = latestRefresh(seen)
     for (const s of stocks) {
-      const n = countAt(s, simNow)
+      const n = countAt(s, seen)
       s.applied = n
-      if (n > 0) rows.push(rowFor(s, n, simNow))
+      if (n > 0) rows.push(rowFor(s, n, seen, latest))
     }
     rows.sort((a, b) => b.percentChange - a.percentChange)
     lastRows = rows

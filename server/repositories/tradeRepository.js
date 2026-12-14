@@ -82,12 +82,25 @@ async function backend() {
     return {
       get: async (key) => (await read((s) => s.get(key, { type: 'json' }))) ?? null,
       set: (key, value) => eventual.setJSON(key, value),
-      // @netlify/blobs 8.x ignores onlyIfNew and returns undefined (it would overwrite
-      // an existing trade), so check first and only trust `modified` when it exists.
+      // Atomic: @netlify/blobs >= 10 enforces onlyIfNew on the server (412 -> modified: false).
       setIfNew: async (key, value) => {
-        if ((await read((s) => s.get(key, { type: 'json' }))) != null) return false
         const res = await eventual.setJSON(key, value, { onlyIfNew: true })
         return res && typeof res === 'object' ? res.modified !== false : true
+      },
+      // Atomic read-modify-write: fn(current) returns the next value, or undefined to leave it
+      // unchanged. Writes only if the entry is unchanged since read (etag match), retrying on a
+      // lost race. Returns true when fn's value was written.
+      update: async (key, fn) => {
+        for (let i = 0; i < 5; i++) {
+          const cur = await read((s) => s.getWithMetadata(key, { type: 'json' }))
+          const next = fn(cur?.data ?? null)
+          if (next === undefined) return false
+          const res = cur
+            ? await eventual.setJSON(key, next, { onlyIfMatch: cur.etag })
+            : await eventual.setJSON(key, next, { onlyIfNew: true })
+          if (res?.modified !== false) return true
+        }
+        return false
       },
       list: async (prefix) => (await read((s) => s.list({ prefix }))).blobs.map((b) => b.key),
       del: (key) => eventual.delete(key)
@@ -106,6 +119,15 @@ async function backend() {
         const map = await readLocal()
         if (key in map) return false
         map[key] = value
+        await writeLocal(map)
+        return true
+      }),
+    update: (key, fn) =>
+      serial(async () => {
+        const map = await readLocal()
+        const next = fn(map[key] ?? null)
+        if (next === undefined) return false
+        map[key] = next
         await writeLocal(map)
         return true
       }),
@@ -256,18 +278,33 @@ export async function countTradesForDate(tradeDate, strategy) {
   ).length
 }
 
-// Atomic daily-limit slots: one small key per strategy per day per slot number. A run must claim
-// a slot before entering, so concurrent runs cannot exceed `max` even when `list` lags behind
-// writes. The claim is verified by reading back its unique token. Returns the slot key or null.
+// Symbols a strategy already holds a trade record for today (any status, since the reserved
+// record blocks a second trade for that symbol).
+export async function listTradedSymbols(tradeDate, strategy) {
+  const kv = await backend()
+  const trades = await readTrades(kv, await kv.list(`${TRADE_PREFIX}${tradeDate}:`))
+  return new Set(trades.filter((t) => (t.strategy || LEGACY_STRATEGY) === strategy).map((t) => t.symbol))
+}
+
+// True when trade `id` is among the first `max` active trades (PENDING/OPEN/CLOSED, ordered by
+// reservation time) of its strategy and day. A cheap backstop behind the atomic slot claim.
+export async function isWithinDailyLimit(id, tradeDate, strategy, max) {
+  const kv = await backend()
+  const trades = await readTrades(kv, await kv.list(`${TRADE_PREFIX}${tradeDate}:`))
+  const active = trades
+    .filter((t) => ['PENDING', 'OPEN', 'CLOSED'].includes(t.status) && (t.strategy || LEGACY_STRATEGY) === strategy)
+    .sort((a, b) => a.seq - b.seq || (a.id < b.id ? -1 : 1))
+  const rank = active.findIndex((t) => t.id === id)
+  return rank !== -1 && rank < max
+}
+
+// Atomic daily-limit slots: one small key per strategy per day per slot number, claimed with a
+// conditional write (onlyIfNew), so concurrent runs cannot exceed `max`. Returns the slot key or null.
 export async function claimTradeSlot(tradeDate, strategy, max) {
   const kv = await backend()
-  const token = Math.random().toString(36).slice(2) + Date.now().toString(36)
   for (let n = 1; n <= max; n++) {
     const key = `${SETTING_PREFIX}slot:${tradeDate}:${strategy || LEGACY_STRATEGY}:${n}`
-    if (!(await kv.setIfNew(key, { token }))) continue
-    // A stale (null) read right after our write is not a lost claim; only another token is.
-    const seen = await kv.get(key)
-    if (!seen || seen.token === token) return key
+    if (await kv.setIfNew(key, { at: Date.now() })) return key
   }
   return null
 }
@@ -320,6 +357,22 @@ export async function archiveFinishedTrades() {
   const staleSlots = (await kv.list(slotPrefix)).filter((k) => k.slice(slotPrefix.length, slotPrefix.length + 10) < today)
   await Promise.all(staleSlots.map((k) => kv.del(k)))
   return moved
+}
+
+// Atomic run lock: a second caller gets null while an unexpired lock is held. Returns this
+// caller's token (pass it to releaseRunLock). A lock older than ttlMs is treated as dead.
+export async function acquireRunLock(ttlMs) {
+  const kv = await backend()
+  const token = Math.random().toString(36).slice(2) + Date.now().toString(36)
+  const won = await kv.update(`${SETTING_PREFIX}run_lock`, (cur) =>
+    cur?.token && Date.now() - cur.at < ttlMs ? undefined : { at: Date.now(), token }
+  )
+  return won ? token : null
+}
+
+export async function releaseRunLock(token) {
+  const kv = await backend()
+  await kv.update(`${SETTING_PREFIX}run_lock`, (cur) => (cur?.token === token ? { at: 0, token: null } : undefined))
 }
 
 export async function getSetting(key) {

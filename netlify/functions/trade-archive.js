@@ -1,5 +1,5 @@
-// Scheduled Netlify Function: after the market closes, stores all finished trades
-// in the single `archive:trades` blob and deletes the per-trade blobs.
+// Scheduled Netlify Function: after the market closes, stores each finished day's trades
+// in an `archive:<date>` blob and deletes the per-trade blobs.
 //
 // Cron is UTC; 10:05 UTC = 15:35 IST, after the 15:30 close.
 

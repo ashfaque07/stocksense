@@ -34,6 +34,10 @@ import {
   markExit,
   listOpenTrades,
   countTradesForDate,
+  listTradedSymbols,
+  isWithinDailyLimit,
+  acquireRunLock,
+  releaseRunLock,
   claimTradeSlot,
   releaseTradeSlot,
   listTrades,
@@ -181,15 +185,6 @@ async function loadCandidates() {
 
 // Inputs a strategy's pick() may use. Strategies read only what they need.
 const pickContext = (day, targetPercent) => ({ day, buyStages: AUTO_TRADE.buyStages, scanTime: Date.now(), targetPercent })
-
-// Signals for one strategy, best first (a dry run: nothing is bought).
-export async function findSignals(strategyId = 'strategy1') {
-  const strategy = ACTIVE_STRATEGIES.find((s) => s.id === strategyId)
-  if (!strategy) return []
-  const { day, stocks } = await loadCandidates()
-  const { targetPercent } = await getTradeConfig()
-  return strategy.pick(stocks, pickContext(day, targetPercent))
-}
 
 // Target can never exceed the day's upper circuit (unreachable otherwise).
 export function cappedTarget(ltp, upperCircuit, targetPercent = AUTO_TRADE.targetPercent) {
@@ -372,6 +367,17 @@ export async function enter(signal, tradeDate, strategy, selectedMode, cfg) {
   } catch (err) {
     console.error(`[trade] slot claim failed for ${stock.symbol}:`, err?.message)
   }
+  if (slotKey) {
+    // Backstop: confirm this trade ranks within the limit (the slot claim is the primary guard).
+    try {
+      if (!(await isWithinDailyLimit(id, tradeDate, strategy.id, cfg.maxPositions))) {
+        await releaseTradeSlot(slotKey).catch(() => {})
+        slotKey = null
+      }
+    } catch (err) {
+      console.error(`[trade] limit check failed for ${stock.symbol}:`, err?.message)
+    }
+  }
   if (!slotKey) {
     try {
       await markEntry(id, { status: 'REJECTED', error: 'Daily trade limit reached' })
@@ -493,23 +499,25 @@ export async function exit(trade, ltp, reason) {
 }
 
 // A cycle that is still running blocks the next one, so slow runs cannot overlap and overshoot
-// the daily limit. The lock expires after LOCK_TTL_MS in case a run died without releasing it.
-// Best effort (read then write, not atomic); the limit re-check in enter() is the backstop.
-const LOCK_KEY = 'run_lock'
+// the daily limit. The lock is atomic (conditional write) and expires after LOCK_TTL_MS in case a
+// run died without releasing it. If the lock store itself errors, the cycle still runs (exits must
+// not be blocked); the limit re-check in enter() is the backstop.
 const LOCK_TTL_MS = 3 * 60 * 1000
 
 // One cycle: manage exits for open trades, then (before square-off) enter new
 // ones. Safe to run every minute.
 export async function runCycle() {
-  const lock = await getSetting(LOCK_KEY).catch(() => null)
-  if (lock?.at && Date.now() - lock.at < LOCK_TTL_MS) return { skipped: 'previous run still active', results: [] }
-  const token = Math.random().toString(36).slice(2)
-  await setSetting(LOCK_KEY, { at: Date.now(), token }).catch(() => {})
+  let token = null
+  try {
+    token = await acquireRunLock(LOCK_TTL_MS)
+    if (!token) return { skipped: 'previous run still active', results: [] }
+  } catch (err) {
+    console.error('[trade] run lock failed, continuing without it:', err?.message)
+  }
   try {
     return await runCycleLocked()
   } finally {
-    const held = await getSetting(LOCK_KEY).catch(() => null)
-    if (held?.token === token) await setSetting(LOCK_KEY, { at: 0, token: null }).catch(() => {})
+    if (token) await releaseRunLock(token).catch(() => {})
   }
 }
 
@@ -580,8 +588,11 @@ async function runCycleLocked() {
         let slots = room
         // One strategy failing must not stop the others.
         try {
+          // Skip stocks this strategy already traded today: avoids a pointless NSE price call.
+          const traded = await listTradedSymbols(tradeDate, strategy.id)
           for (const signal of strategy.pick(stocks, ctx)) {
             if (slots <= 0) break
+            if (traded.has(signal.stock.symbol)) continue
             const r = await enter(signal, tradeDate, strategy, modes[strategy.id], cfg)
             results.push({ strategy: strategy.id, ...r })
             if (r.action === 'entered') slots--
