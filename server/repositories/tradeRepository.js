@@ -309,6 +309,20 @@ export async function claimTradeSlot(tradeDate, strategy, max) {
   return null
 }
 
+// Slots leak when a run dies after claiming one (or a trade is rejected without releasing it).
+// Active trades are reserved before their slot is claimed, so slots beyond the active count are
+// stale: drop them so they stop blocking new entries.
+export async function reconcileTradeSlots(tradeDate, strategy) {
+  const kv = await backend()
+  const id = strategy || LEGACY_STRATEGY
+  const prefix = `${SETTING_PREFIX}slot:${tradeDate}:${id}:`
+  const keys = (await kv.list(prefix)).sort()
+  const active = await countTradesForDate(tradeDate, id)
+  const stale = keys.slice(active)
+  await Promise.all(stale.map((k) => kv.del(k)))
+  return stale.length
+}
+
 export async function releaseTradeSlot(key) {
   if (!key) return
   const kv = await backend()

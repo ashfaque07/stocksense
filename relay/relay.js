@@ -131,7 +131,8 @@ http
           Authorization: req.headers["authorization"] || "",
           ...(req.headers["x-api-key"] ? { "x-api-key": req.headers["x-api-key"] } : {}),
         },
-        body: ["GET", "HEAD"].includes(req.method) ? undefined : body,
+        // An empty body (e.g. DELETE cancel) must be omitted, or fetch fails.
+        body: ["GET", "HEAD"].includes(req.method) || !body ? undefined : body,
         signal: AbortSignal.timeout(15000),
       });
 

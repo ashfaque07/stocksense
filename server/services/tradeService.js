@@ -22,6 +22,7 @@ import {
   placeStopLossOrder,
   placeLimitSellOrder,
   getOrderStatus,
+  getOrdersByTag,
   cancelOrder,
   getIntradayMarginPerShare
 } from './upstoxClient.js'
@@ -40,6 +41,7 @@ import {
   releaseRunLock,
   claimTradeSlot,
   releaseTradeSlot,
+  reconcileTradeSlots,
   listTrades,
   archiveFinishedTrades,
   getSetting,
@@ -144,6 +146,7 @@ async function confirmEntryFill(token, orderId, qty) {
       if (TERMINAL.includes(st.status)) break
     }
     if (!TERMINAL.includes(st.status)) {
+      console.error(`[trade] order ${orderId} still '${st.status}' after polling, cancelling`)
       try {
         await cancelOrder(token, orderId)
       } catch (err) {
@@ -152,6 +155,7 @@ async function confirmEntryFill(token, orderId, qty) {
       await sleep(1000)
       st = await getOrderStatus(token, orderId)
     }
+    console.log(`[trade] order ${orderId} final status=${st.status} filled=${st.filledQty}/${qty} avg=${st.avgPrice} msg=${st.message || '-'}`)
     return { ...st, unconfirmed: false }
   } catch (err) {
     console.error(`[trade] could not confirm entry fill for order ${orderId}:`, err?.message)
@@ -193,6 +197,45 @@ export function cappedTarget(ltp, upperCircuit, targetPercent = AUTO_TRADE.targe
   return Number.isFinite(uc) && uc > 0 ? Math.min(target, uc) : target
 }
 
+// A live trade left PENDING may still have a BUY at the broker. Look it up by tag: a fill becomes an
+// OPEN trade (with protective orders), anything else is REJECTED. If the lookup fails the trade stays
+// PENDING and is retried on the next run.
+async function recoverLiveTrade(t) {
+  console.error(`[trade] recovering stale PENDING live trade ${t.id} (reserved ${t.entry_time})`)
+  const token = await getAccessToken()
+  if (!token) throw new Error('No Upstox access token set.')
+  const buys = (await getOrdersByTag(token, orderTag(t.id))).filter((o) => o.side === 'BUY')
+  for (const o of buys) {
+    if (!['complete', 'rejected', 'cancelled'].includes(o.status)) {
+      await cancelOrder(token, o.orderId).catch((err) => console.error(`[trade] cancel ${o.orderId} failed:`, err?.message))
+    }
+  }
+  const filled = buys.find((o) => o.filledQty > 0)
+  if (!filled) {
+    const why = buys[0] ? `${buys[0].status}: ${buys[0].message || 'no reason given'}` : 'no order found at broker'
+    await markEntry(t.id, { status: 'REJECTED', error: `Entry not filled (${why})` })
+    return
+  }
+  const fillPrice = filled.avgPrice || Number(t.entry_price)
+  const protect = await placeProtectiveOrders(token, {
+    id: t.id,
+    instrumentKey: t.instrument_key,
+    qty: filled.filledQty,
+    fillPrice,
+    slPrice: Number(t.sl_price),
+    targetPrice: Number(t.target_price)
+  })
+  await markEntry(t.id, {
+    status: 'OPEN',
+    entryOrderId: filled.orderId,
+    entryPrice: fillPrice,
+    qty: filled.filledQty,
+    error: 'Recovered from broker after interrupted run',
+    ...protect
+  })
+  console.error(`[trade] recovered ${t.symbol} from broker: ${filled.filledQty} @ ${fillPrice}`)
+}
+
 // Resolve trades left PENDING by an interrupted run (e.g. function timeout).
 const PENDING_STALE_MS = 2 * 60 * 1000
 export async function recoverPending() {
@@ -200,7 +243,7 @@ export async function recoverPending() {
     if (Date.now() - new Date(t.entry_time).getTime() < PENDING_STALE_MS) continue
     try {
       if (t.mode === 'live') {
-        await markEntry(t.id, { status: 'REJECTED', error: 'Entry unconfirmed after interruption; check broker' })
+        await recoverLiveTrade(t)
       } else {
         await markEntry(t.id, { status: 'OPEN', entryPrice: Number(t.entry_price), qty: t.qty })
       }
@@ -358,6 +401,7 @@ export async function enter(signal, tradeDate, strategy, selectedMode, cfg) {
     return { symbol: stock.symbol, action: 'error', error: err?.message }
   }
   if (!id) return { symbol: stock.symbol, action: 'skip', reason: 'already traded today' }
+  console.log(`[trade] reserved ${id} mode=${mode} qty=${qty} ltp=${ltp}`)
 
   // Overlapping runs can pass the pre-loop limit check together, so claim an atomic daily slot
   // now that the trade is reserved; with none left, release the trade.
@@ -379,6 +423,7 @@ export async function enter(signal, tradeDate, strategy, selectedMode, cfg) {
     }
   }
   if (!slotKey) {
+    console.error(`[trade] ${stock.symbol} ${strategy.id}: no daily slot (limit ${cfg.maxPositions}), rejecting`)
     try {
       await markEntry(id, { status: 'REJECTED', error: 'Daily trade limit reached' })
     } catch (markErr) {
@@ -388,6 +433,7 @@ export async function enter(signal, tradeDate, strategy, selectedMode, cfg) {
   }
 
   try {
+    const enterStarted = Date.now()
     let orderId = null
     let filledQty = qty
     let fillPrice = ltp
@@ -431,9 +477,10 @@ export async function enter(signal, tradeDate, strategy, selectedMode, cfg) {
       target: cappedTarget(fillPrice, stock.upperCircuit, cfg.targetPercent),
       stopLoss: round2(fillPrice * (1 - cfg.stopLossPercent / 100))
     })
+    console.log(`[trade] entered ${stock.symbol} (${strategy.id}, ${mode}) qty=${filledQty} @ ${fillPrice} in ${Date.now() - enterStarted}ms`)
     return { symbol: stock.symbol, action: 'entered', mode, qty: filledQty, price: fillPrice }
   } catch (err) {
-    console.error(`[trade] entry failed for ${stock.symbol}:`, err?.message)
+    console.error(`[trade] entry failed for ${stock.symbol} (${strategy.id}, ${mode}) id=${id}:`, err?.message)
     try {
       await markEntry(id, { status: 'REJECTED', error: err?.message })
     } catch (markErr) {
@@ -514,9 +561,12 @@ export async function runCycle() {
   } catch (err) {
     console.error('[trade] run lock failed, continuing without it:', err?.message)
   }
+  const cycleStarted = Date.now()
   try {
     return await runCycleLocked()
   } finally {
+    const ms = Date.now() - cycleStarted
+    if (ms > 8000) console.error(`[trade] cycle took ${ms}ms (Netlify scheduled limit ~30s)`)
     if (token) await releaseRunLock(token).catch(() => {})
   }
 }
@@ -573,6 +623,8 @@ async function runCycleLocked() {
     for (const strategy of ACTIVE_STRATEGIES) {
       if (modes[strategy.id] === 'off') continue
       try {
+        const freed = await reconcileTradeSlots(tradeDate, strategy.id).catch(() => 0)
+        if (freed) console.error(`[trade] freed ${freed} stale ${strategy.id} slot(s)`)
         const slots = cfg.maxPositions - (await countTradesForDate(tradeDate, strategy.id))
         if (slots > 0) open.push({ strategy, slots })
       } catch (err) {

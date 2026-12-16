@@ -7,21 +7,33 @@ async function relay(endpoint, method, accessToken, payload) {
   if (!AUTO_TRADE.relayUrl || !AUTO_TRADE.relaySecret) {
     throw new Error('VM_RELAY_URL / VM_RELAY_SECRET not configured.')
   }
-  const res = await fetch(`${AUTO_TRADE.relayUrl}${endpoint}`, {
-    method,
-    headers: {
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
-      Authorization: `Bearer ${accessToken}`,
-      'x-secret': AUTO_TRADE.relaySecret
-    },
-    body: method === 'GET' ? undefined : JSON.stringify(payload)
-  })
+  const started = Date.now()
+  let res
+  try {
+    res = await fetch(`${AUTO_TRADE.relayUrl}${endpoint}`, {
+      method,
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        Authorization: `Bearer ${accessToken}`,
+        'x-secret': AUTO_TRADE.relaySecret
+      },
+      body: method === 'GET' ? undefined : JSON.stringify(payload)
+    })
+  } catch (err) {
+    console.error(`[upstox] ${method} ${endpoint.split('?')[0]} network error after ${Date.now() - started}ms:`, err.cause?.code || err?.message)
+    throw err
+  }
   const data = await res.json().catch(() => ({}))
+  const ms = Date.now() - started
+  const path = endpoint.split('?')[0]
   if (!res.ok || data?.status === 'error') {
     const msg = data?.errors?.[0]?.message || data?.message || `Upstox HTTP ${res.status}`
+    const code = data?.errors?.[0]?.errorCode || data?.errors?.[0]?.error_code || ''
+    console.error(`[upstox] ${method} ${path} failed http=${res.status} ${code} ${ms}ms: ${msg}`)
     throw new Error(msg)
   }
+  if (ms > 3000) console.log(`[upstox] ${method} ${path} slow: ${ms}ms`)
   return data
 }
 
@@ -56,6 +68,7 @@ async function placeOrder(accessToken, { instrumentKey, qty, side, tag, orderTyp
   })
   const id = data?.data?.order_ids?.[0] || data?.data?.order_id
   if (!id) throw new Error('Upstox did not return an order id.')
+  console.log(`[upstox] order placed id=${id} ${side} ${orderType} qty=${qty} ${instrumentKey} tag=${tag}`)
   return id
 }
 
@@ -80,6 +93,21 @@ export async function getOrderStatus(accessToken, orderId) {
     avgPrice: Number(o.average_price) || null,
     message: o.status_message || ''
   }
+}
+
+// Today's orders carrying `tag`, as { orderId, side, status, filledQty, avgPrice, message }.
+export async function getOrdersByTag(accessToken, tag) {
+  const data = await relay('/v2/order/retrieve-all', 'GET', accessToken)
+  return (Array.isArray(data?.data) ? data.data : [])
+    .filter((o) => o.tag === tag)
+    .map((o) => ({
+      orderId: o.order_id,
+      side: String(o.transaction_type || '').toUpperCase(),
+      status: String(o.status || '').toLowerCase(),
+      filledQty: Number(o.filled_quantity) || 0,
+      avgPrice: Number(o.average_price) || null,
+      message: o.status_message || ''
+    }))
 }
 
 // Best-effort cancel of a pending order.
