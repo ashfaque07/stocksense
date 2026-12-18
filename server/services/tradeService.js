@@ -353,6 +353,7 @@ export async function enter(signal, tradeDate, strategy, selectedMode, cfg) {
   const { stock } = signal
   const ltp = await getLastPrice(stock.symbol)
   if (!ltp) return { symbol: stock.symbol, action: 'skip', reason: 'no price' }
+  if (ltp < AUTO_TRADE.minPrice) return { symbol: stock.symbol, action: 'skip', reason: `price ${ltp} below Rs${AUTO_TRADE.minPrice}` }
   if (stock.upperCircuit && ltp >= stock.upperCircuit - 1e-9) {
     return { symbol: stock.symbol, action: 'skip', reason: 'at upper circuit' }
   }

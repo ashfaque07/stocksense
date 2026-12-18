@@ -245,6 +245,7 @@ export const AUTO_TRADE = {
   enabled: process.env.AUTO_TRADE_ENABLED === 'true',
   live: process.env.AUTO_TRADE_MODE === 'live',
   capitalPerTrade: envNum('AUTO_TRADE_CAPITAL', 1000), // INR per trade
+  minPrice: 10, // INR; stocks priced below this are skipped
   maxPositions: envNum('AUTO_TRADE_MAX_POSITIONS', 3),
   stopLossPercent: envNum('AUTO_TRADE_SL_PERCENT', 5),
   targetPercent: envNum('AUTO_TRADE_TARGET_PERCENT', 3),
