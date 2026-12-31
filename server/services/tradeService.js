@@ -47,6 +47,7 @@ import {
   getSetting,
   setSetting
 } from '../repositories/tradeRepository.js'
+import { log } from './loggerService.js'
 
 const TOKEN_KEY = 'upstox_access_token'
 // Strategies that trade: every one whose pick rules are defined. Each picks on
@@ -159,6 +160,7 @@ async function confirmEntryFill(token, orderId, qty) {
     return { ...st, unconfirmed: false }
   } catch (err) {
     console.error(`[trade] could not confirm entry fill for order ${orderId}:`, err?.message)
+    await log('trade', `could not confirm fill for order ${orderId}: ${err?.message}`)
     return { filledQty: qty, avgPrice: null, message: 'fill unconfirmed', unconfirmed: true }
   }
 }
@@ -249,6 +251,7 @@ export async function recoverPending() {
       }
     } catch (err) {
       console.error(`[trade] could not recover ${t.symbol}:`, err?.message)
+      await log('trade', `could not recover ${t.symbol}: ${err?.message}`)
     }
   }
 }
@@ -273,6 +276,7 @@ export async function placeProtectiveOrders(token, { id, instrumentKey, qty, fil
       out.slOrderId = await placeStopLossOrder(token, { instrumentKey, qty, triggerPrice: trigger, tag })
     } catch (err) {
       console.error(`[trade] broker stop-loss failed for ${instrumentKey}:`, err?.message)
+      await log('trade', `broker stop-loss failed for ${instrumentKey}: ${err?.message}`)
     }
   }
   if (target > fillPrice) {
@@ -280,6 +284,7 @@ export async function placeProtectiveOrders(token, { id, instrumentKey, qty, fil
       out.targetOrderId = await placeLimitSellOrder(token, { instrumentKey, qty, price: target, tag })
     } catch (err) {
       console.error(`[trade] broker target failed for ${instrumentKey}:`, err?.message)
+      await log('trade', `broker target failed for ${instrumentKey}: ${err?.message}`)
     }
   }
   return out
@@ -482,6 +487,7 @@ export async function enter(signal, tradeDate, strategy, selectedMode, cfg) {
     return { symbol: stock.symbol, action: 'entered', mode, qty: filledQty, price: fillPrice }
   } catch (err) {
     console.error(`[trade] entry failed for ${stock.symbol} (${strategy.id}, ${mode}) id=${id}:`, err?.message)
+    await log('trade', `entry failed for ${stock.symbol} (${strategy.id}, ${mode}): ${err?.message}`)
     try {
       await markEntry(id, { status: 'REJECTED', error: err?.message })
     } catch (markErr) {
@@ -517,6 +523,7 @@ export async function exit(trade, ltp, reason) {
           await setExitOrder(trade.id, orderId)
         } catch (err) {
           console.error(`[trade] could not save exit order ${orderId}:`, err?.message)
+          await log('trade', `could not save exit order ${orderId} for ${trade.symbol}: ${err?.message}`)
         }
       }
       const fill = await confirmEntryFill(token, orderId, trade.qty)
@@ -668,7 +675,7 @@ export async function archiveAfterClose() {
 }
 
 export async function getTradeStatus() {
-  const rows = await listTrades()
+  const rows = await listTrades(100000)
   // Attach the latest price and unrealized P&L to open trades (one quote per symbol).
   const symbols = [...new Set(rows.filter((t) => t.status === 'OPEN').map((t) => t.symbol))]
   const prices = new Map()

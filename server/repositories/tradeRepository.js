@@ -295,7 +295,9 @@ export async function isWithinDailyLimit(id, tradeDate, strategy, max) {
     .filter((t) => ['PENDING', 'OPEN', 'CLOSED'].includes(t.status) && (t.strategy || LEGACY_STRATEGY) === strategy)
     .sort((a, b) => a.seq - b.seq || (a.id < b.id ? -1 : 1))
   const rank = active.findIndex((t) => t.id === id)
-  return rank !== -1 && rank < max
+  // A listing that does not yet show the just-reserved trade (stale list) says nothing about the
+  // limit; the atomic slot claim already enforced it, so only reject on a real out-of-range rank.
+  return rank === -1 || rank < max
 }
 
 // Atomic daily-limit slots: one small key per strategy per day per slot number, claimed with a
