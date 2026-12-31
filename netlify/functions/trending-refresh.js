@@ -8,7 +8,7 @@
 // Uses the `schedule()` wrapper from @netlify/functions (the correct pairing
 // for a legacy `export const handler`), so Netlify registers the cron.
 //
-// The first refresh at/after 09:00 IST starts a new trading day: every stock
+// The first refresh at/after 09:15 IST starts a new trading day: every stock
 // gets a fresh `createdAt`. Subsequent 5-minute refreshes update `modifiedAt`
 // while preserving each stock's original `createdAt`.
 
@@ -17,8 +17,8 @@ import { connectLambda } from '@netlify/blobs'
 import { refreshTrending, loadHolidays } from '../../server/services/trendingService.js'
 
 export const handler = schedule('*/5 3-10 * * 1-5', async (event) => {
-  // 03:00-03:25 UTC (08:30-08:55 IST) fires are no-ops: refreshTrending()
-  // skips the fetch until 09:00 IST.
+  // 03:00-03:40 UTC (08:30-09:10 IST) fires are no-ops: refreshTrending()
+  // skips the fetch until 09:15 IST.
   // Legacy (v1) functions don't auto-configure Netlify Blobs; wire it in so the
   // snapshot persists durably instead of falling back to ephemeral /tmp.
   connectLambda(event)
